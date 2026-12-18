@@ -1,152 +1,246 @@
-import math
+"""Анимированная подсветка кнопок-рекомендаций.
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QGraphicsDropShadowEffect, QPushButton, QWidget
+Оптимизации:
+- один общий QTimer на все активные подсветки;
+- кэширование контура при изменении размера;
+- отсутствие QGraphicsDropShadowEffect в кадре: свечение рисуется
+  тремя полупрозрачными штрихами по кэшированному пути;
+- плавный градиент вдоль контура через QConicalGradient (3 отрисовки
+  пути за кадр вместо сотен сегментов);
+- анимация только для реально видимых кнопок;
+- обновление геометрии по событиям Move/Resize, а не каждый кадр.
+"""
+
+from __future__ import annotations
+
+import math
+import weakref
+
+from PySide6.QtCore import (
+    QElapsedTimer,
+    QEvent,
+    QPoint,
+    QRect,
+    QRectF,
+    Qt,
+    QTimer,
+)
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QPushButton, QWidget
 
 from src.gui.theme_manager import ThemeManager
 
+_GLOW_PADDING = 8
+_LINE_MARGIN = 2
+_CORNER_RADIUS = 12
+_LINE_RATIO = 0.35
+_PHASE_STEP = 0.03
+_FRAME_MS = 16
+_MAX_FRAME_MS = 100
+
 
 class RunningLineOverlay(QWidget):
-    """
-    Overlay-виджет для отрисовки бегущей линии по периметру кнопки.
-    Цвет линии адаптируется к текущей теме интерфейса.
-    """
-    def __init__(self, parent, button, theme_name: str = "dark"):
+    """Прозрачный overlay с бегущей линией по периметру кнопки."""
+
+    def __init__(self, parent, button: QPushButton, theme_name: str = "dark"):
         super().__init__(parent)
         self.button = button
-        self.phase = 0
+        self.phase = 0.0
         self.theme_name = theme_name
+        self._owner_active = False
+
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        # Получаем параметры свечения из темы
+        self.line_color = QColor("#00FF00")
+        self._path = QPainterPath()
+        self._path_center = QRectF().center()
+        self._cached_size: tuple[int, int] | None = None
+        self._last_geometry: QRect | None = None
+
+        self._apply_theme(theme_name)
+        self._sync_geometry()
+        button.installEventFilter(self)
+
+    def set_theme(self, theme_name: str) -> None:
+        self.theme_name = theme_name
+        self._apply_theme(theme_name)
+        self.update()
+
+    def _apply_theme(self, theme_name: str) -> None:
         colors, _ = ThemeManager.load_theme(theme_name)
-        
-        # Цвет и радиус свечения из темы
-        glow_color_hex = colors.get("glow", "#00FF00")
-        glow_blur = colors.get("glow_blur", 30)
-        
-        self.line_color = QColor(glow_color_hex)
+        self.line_color = QColor(str(colors.get("glow", "#00FF00")))
 
-        # Тень для линии — яркий эффект с параметрами из темы
-        self.glow_effect = QGraphicsDropShadowEffect(self)
-        self.glow_effect.setBlurRadius(glow_blur)
-        self.glow_effect.setColor(QColor(self.line_color.red(), self.line_color.green(), self.line_color.blue(), 200))
-        self.glow_effect.setXOffset(0)
-        self.glow_effect.setYOffset(0)
-        self.setGraphicsEffect(self.glow_effect)
+    def set_active(self, active: bool) -> None:
+        self._owner_active = active
 
-    def paintEvent(self, event):
-        """Рисует бегущую линию по периметру с скруглёнными углами."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    def _sync_geometry(self) -> None:
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        if self.button.parentWidget() is parent:
+            rect = self.button.geometry()
+        else:
+            top_left = self.button.mapTo(parent, QPoint(0, 0))
+            rect = QRect(top_left, self.button.size())
+        target = rect.adjusted(-_GLOW_PADDING, -_GLOW_PADDING, _GLOW_PADDING, _GLOW_PADDING)
+        if target == self._last_geometry:
+            return
+        self._last_geometry = target
+        self.setGeometry(target)
 
-        # Размеры кнопки
-        w = self.width()
-        h = self.height()
-        margin = 2  # отступ для границы
-        corner_radius = 12  # радиус скругления как у кнопки
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.raise_()
 
-        # Рисуем полный контур кнопки (скруглённый прямоугольник)
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.button:
+            event_type = event.type()
+            if event_type in (QEvent.Type.Move, QEvent.Type.Resize):
+                self._sync_geometry()
+            elif event_type == QEvent.Type.Hide:
+                self.hide()
+            elif event_type == QEvent.Type.Show:
+                self._sync_geometry()
+                if self._owner_active:
+                    self.show()
+                    self.raise_()
+        return super().eventFilter(watched, event)
+
+    def _ensure_path_cache(self) -> None:
+        size = (self.width(), self.height())
+        if size == self._cached_size:
+            return
+        self._cached_size = size
+
+        inset = _GLOW_PADDING + _LINE_MARGIN
+        width = max(1.0, self.width() - 2 * inset)
+        height = max(1.0, self.height() - 2 * inset)
+        rect = QRectF(inset, inset, width, height)
         path = QPainterPath()
-        path.addRoundedRect(margin, margin, w - 2*margin, h - 2*margin, corner_radius, corner_radius)
+        path.addRoundedRect(rect, _CORNER_RADIUS, _CORNER_RADIUS)
+        self._path = path
+        self._path_center = rect.center()
 
-        # Получаем длину контура
-        perimeter = path.length()
+    def paintEvent(self, event) -> None:
+        self._ensure_path_cache()
+        if self._path.isEmpty():
+            return
 
-        # Позиция бегущей линии
-        line_length = perimeter * 0.35  # длина линии 35% от периметра
-        start_pos = (self.phase % 4) * perimeter / 4
+        angle = -(self.phase % 4.0) * 90.0
+        gradient = QConicalGradient(self._path_center, angle)
+        red, green, blue = self.line_color.red(), self.line_color.green(), self.line_color.blue()
+        half_width = _LINE_RATIO * 0.5
+        for step in range(9):
+            position = step / 8.0
+            alpha = int(255 * math.sin(position * math.pi))
+            gradient.setColorAt(0.5 - half_width + position * 2 * half_width, QColor(red, green, blue, alpha))
 
-        # Рисуем линию вдоль контура с градиентом прозрачности
-        num_segments = int(line_length)
-        for i in range(num_segments):
-            pos = (start_pos + i) % perimeter
-            prev_pos = (start_pos + i - 1) % perimeter if i > 0 else pos
-
-            # Градиент прозрачности: яркий центр, тусклые края
-            dist_from_start = i / line_length
-            # Используем синусоиду для плавного градиента
-            alpha = int(255 * math.sin(dist_from_start * math.pi))
-
-            point = path.pointAtPercent(pos / perimeter)
-            prev_point = path.pointAtPercent(prev_pos / perimeter)
-
-            # Рисуем сегмент линии с цветом из темы
-            pen = QPen(QColor(self.line_color.red(), self.line_color.green(), self.line_color.blue(), alpha), 3)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for width, opacity in ((13, 0.14), (8, 0.28), (3, 1.0)):
+            pen = QPen(QBrush(gradient), width)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setOpacity(opacity)
             painter.setPen(pen)
+            painter.drawPath(self._path)
 
-            if i > 0:
-                painter.drawLine(prev_point, point)
 
-        painter.end()
-        
+class _GlowAnimationController:
+    """Единый таймер анимации для всех подсветок."""
+
+    def __init__(self) -> None:
+        self._timer = QTimer()
+        self._timer.setInterval(_FRAME_MS)
+        self._timer.timeout.connect(self._tick)
+        self._effects: weakref.WeakSet[RecommendationGlowEffect] = weakref.WeakSet()
+        self._elapsed = QElapsedTimer()
+
+    def register(self, effect: "RecommendationGlowEffect") -> None:
+        self._effects.add(effect)
+        if not self._timer.isActive():
+            self._elapsed.start()
+            self._timer.start()
+
+    def unregister(self, effect: "RecommendationGlowEffect") -> None:
+        self._effects.discard(effect)
+        if not self._effects:
+            self._timer.stop()
+
+    def _tick(self) -> None:
+        delta = self._elapsed.restart()
+        if delta <= 0:
+            delta = _FRAME_MS
+        delta = min(delta, _MAX_FRAME_MS)
+        for effect in list(self._effects):
+            effect._advance(delta)
+        if not self._effects:
+            self._timer.stop()
+
+
+_controller: _GlowAnimationController | None = None
+
+
+def _get_controller() -> _GlowAnimationController:
+    global _controller
+    if _controller is None:
+        _controller = _GlowAnimationController()
+    return _controller
+
+
 class RecommendationGlowEffect:
-    """
-    Класс для управления анимированной 'бегущей' подсветкой по периметру кнопки.
-    Создает overlay-виджет с бегущей линией и тенью поверх кнопки.
-    """
+    """Управляет анимированной подсветкой по периметру кнопки."""
 
     def __init__(self, button: QPushButton, theme_name: str = "dark"):
         self.button = button
         self.theme_name = theme_name
-        self.overlay = None
-        self.animation_timer = QTimer()
-        self.animation_timer.timeout.connect(self._update_position)
-        self.phase = 0
+        self.overlay: RunningLineOverlay | None = None
+        self.phase = 0.0
         self.is_active = False
+        self._controller: _GlowAnimationController | None = None
 
-    def start(self):
-        """Запускает анимацию бегущей линии."""
+    def start(self) -> None:
         if self.is_active:
+            if self.overlay is not None:
+                self.overlay.set_active(True)
+                if self.button.isVisible():
+                    self.overlay.raise_()
             return
         self.is_active = True
-
-        # Создаем overlay-виджет если ещё не создан
-        if not self.overlay:
+        if self.overlay is None:
             self._create_overlay()
-
-        self.overlay.show()
-        self.animation_timer.start(16)  # ~60 FPS для плавности
-
-    def stop(self):
-        """Останавливает анимацию и скрывает overlay."""
-        self.is_active = False
-        self.animation_timer.stop()
-        if self.overlay:
-            self.overlay.hide()
-
-    def update_theme(self, theme_name: str):
-        """Обновляет тему и пересоздает overlay с новым цветом."""
-        self.theme_name = theme_name
-        if self.overlay:
-            # Скрываем старый overlay
-            self.overlay.hide()
-            # Пересоздаем overlay с новой темой
-            self._create_overlay()
-            # Если анимация была активна, показываем новый overlay
-            if self.is_active:
-                self.overlay.show()
-
-    def _create_overlay(self):
-        """Создает overlay-виджет для отрисовки бегущей линии."""
-        self.overlay = RunningLineOverlay(self.button.parent(), self.button, self.theme_name)
-        self.overlay.setGeometry(self.button.geometry())
-        self.overlay.raise_()
-
-    def _update_position(self):
-        """Обновляет позицию бегущей линии."""
-        if not self.is_active or not self.overlay:
-            return
-
-        self.phase += 0.03  # Медленнее для плавности
-
-        # Синхронизируем overlay с позицией и размером кнопки
-        self.overlay.setGeometry(self.button.geometry())
-        self.overlay.raise_()
-
-        # Обновляем фазу для отрисовки
+        self.overlay.set_active(True)
         self.overlay.phase = self.phase
-        self.overlay.update()  # Вызываем перерисовку
+        if self.button.isVisible():
+            self.overlay.show()
+            self.overlay.raise_()
+        self._controller = _get_controller()
+        self._controller.register(self)
+
+    def stop(self) -> None:
+        self.is_active = False
+        if self._controller is not None:
+            self._controller.unregister(self)
+        if self.overlay is not None:
+            self.overlay.set_active(False)
+            self.overlay.hide()
+
+    def update_theme(self, theme_name: str) -> None:
+        self.theme_name = theme_name
+        if self.overlay is not None:
+            self.overlay.set_theme(theme_name)
+
+    def _create_overlay(self) -> None:
+        self.overlay = RunningLineOverlay(self.button.parentWidget(), self.button, self.theme_name)
+
+    def _advance(self, delta_ms: float) -> None:
+        if not self.is_active or self.overlay is None:
+            return
+        if not self.button.isVisible():
+            return
+        self.phase += _PHASE_STEP * (delta_ms / _FRAME_MS)
+        self.overlay.phase = self.phase
+        if self.overlay.isVisible():
+            self.overlay.update()
