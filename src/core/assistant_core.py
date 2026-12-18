@@ -28,7 +28,7 @@ from src.utils.config_manager import (ConfigManager, get_env_variable,
                                       load_settings_config,
                                       set_settings_config_value)
 from src.utils.database import DataBaseEditor
-from src.utils.logger import logger
+from src.utils.logger import configure_logging, logger
 from src.utils.system_control import ControlSystem
 from src.utils.user_data import get_user_data_dir
 
@@ -756,7 +756,7 @@ class AssistentCore():
 def run_core():
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("IAMOS")
-    get_user_data_dir()
+    configure_logging(log_file=get_user_data_dir() / "logs" / "iamos.log")
     ConfigManager.init_config()
     app.setStyle("Fusion")
     api_key = get_env_variable("OPENROUTER_API_KEY")

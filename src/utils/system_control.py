@@ -402,7 +402,7 @@ class ControlSystem:
             if result == 0:
                 logger("SystemControl", "INFO", "Корзина успешно очищена")
             else:
-                logger("SystemControl", "INFO|ERROR", f"Корзина: код результата {result} (возможно, она уже пуста)")
+                logger("SystemControl", "WARNING", f"Корзина: код результата {result} (возможно, она уже пуста)")
         except Exception as e:
             logger("SystemControl", "ERROR", f"Ошибка очистки корзины: {e}")
             global_signals.error_signal.emit(f"Ну далось очистить корзину, возможно она уже пуста")
@@ -440,7 +440,7 @@ class ControlSystem:
             subprocess.run("shutdown /a", shell=True)
             logger("SystemControl", "INFO", "Выключение отменено")
         except Exception as e:
-            logger("SystemControl", "INFO|ERROR", "Нет запланированных выключений для отмены")
+            logger("SystemControl", "WARNING", "Нет запланированных выключений для отмены")
             global_signals.error_signal.emit(f"Нет запланированных выключений для отмены")
     
     @staticmethod
@@ -463,7 +463,7 @@ class ControlSystem:
             # Команда просто заставляет адаптер забыть текущую сеть
             current_ssid = ControlSystem.get_current_wifi_name()
             wifi_config = get_settings_config_value("Wifi")
-            logger("SystemControl", f"Текущая Wi-Fi сеть: {current_ssid}")
+            logger("SystemControl", "INFO", f"Текущая Wi-Fi сеть: {current_ssid}")
             if (
                 wifi_config.get("ssid")
                 and current_ssid
@@ -474,11 +474,11 @@ class ControlSystem:
             result = subprocess.run("netsh wlan disconnect", shell=True, capture_output=True, text=True)
             
             if result.returncode == 0:
-                logger("SystemControl", "Wi-Fi соединение успешно разорвано")
+                logger("SystemControl", "INFO", "Wi-Fi соединение успешно разорвано")
             else:
-                logger("SystemControl", f"Не удалось отключить Wi-Fi: {result.stderr}")
+                logger("SystemControl", "WARNING", f"Не удалось отключить Wi-Fi: {result.stderr}")
         except Exception as e:
-            logger("SystemControl", f"Ошибка при попытке отключения: {e}")
+            logger("SystemControl", "ERROR", f"Ошибка при попытке отключения: {e}")
             global_signals.error_signal.emit(f"Не удалось отключиться от сети")
 
     @staticmethod
@@ -494,11 +494,11 @@ class ControlSystem:
             result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
             
             if result.returncode == 0:
-                logger("SystemControl", f"Попытка подключения к сети {ssid_name}")
+                logger("SystemControl", "INFO", f"Попытка подключения к сети {ssid_name}")
             else:
-                logger("SystemControl", f"Ошибка подключения: {result.stderr}")
+                logger("SystemControl", "WARNING", f"Ошибка подключения: {result.stderr}")
         except Exception as e:
-            logger("SystemControl", f"Ошибка при попытке подключения: {e}")
+            logger("SystemControl", "ERROR", f"Ошибка при попытке подключения: {e}")
             global_signals.error_signal.emit(f"Не удалось подключиться к сети")
 
     @staticmethod
