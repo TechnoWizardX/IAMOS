@@ -16,6 +16,8 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from src.gui.theme_manager import (
@@ -24,6 +26,7 @@ from src.gui.theme_manager import (
     THEMES_DIR,
     ThemeManager,
 )
+from src.gui.widgets.theme_card import ThemeCard, ThemeColorSwatch
 
 
 def _theme_colors(name: str) -> dict:
@@ -86,6 +89,29 @@ class ThemeManagerTests(unittest.TestCase):
             ThemeManager.apply_theme(name)
             self.assertEqual(ThemeManager.current_theme, name)
             self.assertTrue(QApplication.instance().styleSheet())
+
+    def test_theme_card_shows_palette_and_is_selectable(self):
+        colors, stylesheet = ThemeManager.load_theme("nord")
+        self.app.setStyleSheet(stylesheet)
+        card = ThemeCard(
+            "Nord",
+            "nord",
+            [
+                ("Фон", colors["bg_1"]),
+                ("Панель", colors["bg_2"]),
+                ("Акцент", colors["accent_1"]),
+                ("Текст", colors["text_1"]),
+            ],
+            colors["border_1"],
+        )
+        self.addCleanup(card.deleteLater)
+        card.show()
+        QTest.mouseClick(card, Qt.MouseButton.LeftButton)
+
+        self.assertTrue(card.isCheckable())
+        self.assertTrue(card.isChecked())
+        self.assertEqual(len(card.findChildren(ThemeColorSwatch)), 4)
+        self.assertIn(colors["accent_1"], card.accessibleDescription())
 
 
 if __name__ == "__main__":

@@ -369,25 +369,43 @@ QPushButton#checkableButton:checked {
     border: 3px solid {{accent_3}};
 }
 
-QPushButton#themeButton {
+QPushButton#themeCard {
     background-color: {{bg_2}};
+    border: 1px solid {{border_1}};
     border-radius: 12px;
-    color: {{text_1}};
-    font-size: 14px;
-    font-family: "Roboto";
-    border: 3px solid transparent;
-    padding: 5px 5px 5px 16px;
+    padding: 0;
     text-align: left;
 }
 
-QPushButton#themeButton:hover {
+QPushButton#themeCard:hover {
     background-color: {{bg_hover}};
-    border: 3px solid {{border_2}};
+    border-color: {{accent_1}};
 }
 
-QPushButton#themeButton:pressed {
+QPushButton#themeCard:pressed {
     background-color: {{bg_pressed}};
-    border: 3px solid {{border_3}};
+}
+
+QPushButton#themeCard:checked {
+    background-color: {{bg_3}};
+    border: 2px solid {{accent_1}};
+}
+
+QPushButton#themeCard:focus {
+    border: 2px solid {{accent_2}};
+}
+
+QLabel#themeCardTitle {
+    color: {{text_1}};
+    font-size: 14px;
+    font-weight: bold;
+    font-family: "Roboto";
+}
+
+QLabel#themeCardColorLabel {
+    color: {{text_3}};
+    font-size: 9px;
+    font-family: "Roboto";
 }
 
 QSplitter#mainSplitter::handle, QSplitter#cameraSplitter::handle {

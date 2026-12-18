@@ -7,6 +7,7 @@ from src.gui.pages.base_input_page import ContentPageWidget
 from src.gui.signals import ui_signals
 from src.gui.theme_manager import ThemeManager
 from src.gui.widgets.settings_section import SettingsSectionLabel
+from src.gui.widgets.theme_card import ThemeCard
 from src.gui.widgets.toggle_switch import ToggleSwitchRow, ToggleSwitchState
 from src.utils.config_manager import (get_settings_config_value,
                                       load_settings_config,
@@ -172,6 +173,9 @@ class SettingsPage(ContentPageWidget):
         self.theme_frame = QFrame()
         self.theme_frame.setObjectName("settingsFrame")
         self.theme_frame_lay = QGridLayout(self.theme_frame)
+        self.theme_frame_lay.setContentsMargins(10, 10, 10, 10)
+        self.theme_frame_lay.setHorizontalSpacing(10)
+        self.theme_frame_lay.setVerticalSpacing(10)
 
         themes_list = [
             ("Светлая", "light"),
@@ -182,14 +186,30 @@ class SettingsPage(ContentPageWidget):
             ("Gruvbox", "gruvbox"),
             ("Лаванда-графит", "lavender_graphite"),
         ]
-        self._theme_buttons = []
+        self._theme_cards = []
+        color_roles = (
+            ("Фон", "bg_1"),
+            ("Панель", "bg_2"),
+            ("Акцент", "accent_1"),
+            ("Текст", "text_1"),
+        )
         for i, (label, theme_key) in enumerate(themes_list):
             row, col = divmod(i, 3)
-            btn = QPushButton(label)
-            btn.setObjectName("themeButton")
-            btn.clicked.connect(lambda checked, k=theme_key: self._on_theme_changed(k))
-            self.theme_frame_lay.addWidget(btn, row, col)
-            self._theme_buttons.append(btn)
+            colors, _ = ThemeManager.load_theme(theme_key)
+            card = ThemeCard(
+                label,
+                theme_key,
+                [
+                    (role, str(colors[color_name]))
+                    for role, color_name in color_roles
+                ],
+                str(colors["border_1"]),
+            )
+            card.clicked.connect(
+                lambda checked=False, k=theme_key: self._on_theme_changed(k)
+            )
+            self.theme_frame_lay.addWidget(card, row, col)
+            self._theme_cards.append(card)
 
         self.grid_lay.addWidget(self.theme_frame, 12, 0)
         # ================================================
@@ -316,6 +336,8 @@ class SettingsPage(ContentPageWidget):
         ThemeManager.apply_theme(theme_name)
         theme_name = ThemeManager.current_theme
         set_settings_config_value("theme", theme_name)
+        for card in self._theme_cards:
+            card.setChecked(card.theme_key == theme_name)
         ui_signals.settings_changed.emit({"theme": theme_name})
    
     def get_current_camera(self):
