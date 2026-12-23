@@ -1269,29 +1269,6 @@ class GestureProcessor:
                 display_seconds = float(SETTINGS.get("gesture_display_time", 60)) / 30.0
             self.state.gesture_display_until = now + float(display_seconds)
 
-        # Отрисовка UI
-        if self.state.action_mode:
-            # Фаза выбора объекта
-            if self.state.object_hold_active:
-                # Удерживаем жест объекта
-                obj_name = self.state.object_hold_name or "объект"
-                frame = GestureUI.draw_object_mode_ui(frame, obj_name, self.state.hold_progress, self.font_small)
-            else:
-                # Ждём объект
-                frame = GestureUI.draw_action_mode_ui(frame, self.state.selected_action, self.font_small)
-        elif self.state.hold_action:
-            # Удержание жеста действия — прогресс-бар
-            frame = GestureUI.draw_confirm_ui(frame, "Действие", self.state.hold_action_progress, self.state.hold_gesture_name, self.font_small)
-        elif self.state.pending_mode is not None:
-            mode_name = "Яркость" if self.state.pending_mode == "brightness" else "Звук"
-            hold_gesture = "1 палец" if self.state.pending_mode == "brightness" else "3 пальца"
-            frame = GestureUI.draw_confirm_ui(frame, mode_name, self.state.hold_progress, hold_gesture, self.font_small)
-        elif self.state.current_mode is not None:
-            frame = GestureUI.draw_mode_ui(frame, self.state.current_mode, self.state.current_value, self.font_small)
-
-        if self.state.gesture_display_until > now and self.state.current_gesture:
-            frame = GestureUI.draw_gesture_info(frame, self.state.current_gesture, self.state.current_action, self.font_small)
-
         return frame
 
     def get_status_text(self) -> str:
@@ -1377,6 +1354,8 @@ class GestureCameraThread(QThread):
 
             self._log_instructions()
 
+            last_status = None
+            last_status_at = 0.0
             while not self._stop_event.is_set():
                 ret, frame = capture.read()
                 if not ret:
@@ -1402,7 +1381,12 @@ class GestureCameraThread(QThread):
                     QImage.Format.Format_RGB888,
                 ).copy()
                 self.frame_ready.emit(q_image)
-                self.status_ready.emit(processor.get_status_text())
+                status_now = time.monotonic()
+                status_text = processor.get_status_text()
+                if status_text != last_status and status_now - last_status_at >= 0.1:
+                    last_status = status_text
+                    last_status_at = status_now
+                    self.status_ready.emit(status_text)
                 self.msleep(33)
         except Exception as error:
             log.error("Ошибка потока камеры: %s", error)

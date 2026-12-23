@@ -40,8 +40,8 @@ class UserInterface(QMainWindow):
 
         self.setWindowTitle("IAMOS")
         self.setObjectName("mainWindow")
-        self.setGeometry(100, 100, 820, 690)
-        self.setMinimumSize(700, 525)
+        self.setGeometry(100, 100, 1100, 820)
+        self.setMinimumSize(900, 660)
         # Основное окно
         self.main_widget = QWidget(self)
         self.main_widget.setObjectName("mainWidget")

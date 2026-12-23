@@ -408,13 +408,37 @@ QLabel#themeCardColorLabel {
     font-family: "Roboto";
 }
 
-QSplitter#mainSplitter::handle, QSplitter#cameraSplitter::handle {
+QSplitter#mainSplitter::handle {
     background-color: transparent;
 }
 
-QSplitter#mainSplitter::handle:hover, QSplitter#mainSplitter::handle:pressed,
-QSplitter#cameraSplitter::handle:hover, QSplitter#cameraSplitter::handle:pressed {
+QSplitter#mainSplitter::handle:hover, QSplitter#mainSplitter::handle:pressed {
     background-color: transparent;
+}
+
+QSplitter#cameraSplitter::handle:vertical {
+    background-color: {{bg_3}};
+    border-radius: 3px;
+    margin: 2px 180px;
+    min-height: 8px;
+}
+
+QSplitter#cameraSplitter::handle:vertical:hover,
+QSplitter#cameraSplitter::handle:vertical:pressed {
+    background-color: {{accent_1}};
+}
+
+QFrame#gestureStatusPlaque {
+    background-color: {{bg_2}};
+    border: 1px solid {{border_1}};
+    border-radius: 12px;
+}
+
+QLabel#gestureStatusLabel {
+    background-color: transparent;
+    color: {{text_1}};
+    font-family: "Roboto";
+    font-size: 13px;
 }
 
 /* --- Благополучие --- */

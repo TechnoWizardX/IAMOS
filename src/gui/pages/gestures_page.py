@@ -5,7 +5,7 @@ import threading
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
-                             QSplitter, QVBoxLayout, QWidget)
+                             QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from src.gui.pages.base_input_page import BaseInputPage
 from src.utils.config_manager import get_settings_config_value
@@ -46,6 +46,7 @@ class GesturesPage(BaseInputPage):
         self.camera_thread = None
         self._gesture_processing = False
         self._last_gesture_text = ""
+        self._last_status_text = ""
         self._gesture_loading = False
         self._gesture_ready = False
         self._gesture_module_loaded.connect(self._on_gesture_module_loaded)
@@ -64,6 +65,7 @@ class GesturesPage(BaseInputPage):
         self._gesture_loading = True
         self.start_btn.setEnabled(False)
         self.camera_preview_label.setText("Подготовка модуля жестов…")
+        self._set_status_text("Подготовка модуля жестов…")
 
         def load_module():
             try:
@@ -92,67 +94,78 @@ class GesturesPage(BaseInputPage):
         self.start_btn.setEnabled(True)
         if success:
             self.camera_preview_label.setText("Нажмите «Старт» для запуска")
+            self._set_status_text(self._idle_status_text())
         else:
             self.camera_preview_label.setText(
                 "Модуль распознавания жестов недоступен"
             )
+            self._set_status_text("Модуль распознавания жестов недоступен")
+
+    @staticmethod
+    def _idle_status_text() -> str:
+        return "Нажмите «Старт» — здесь появятся подсказки и распознанные действия"
+
+    def _set_status_text(self, text: str):
+        self._last_status_text = text
+        self.status_label.setText(text)
 
     def _rebuild_layout(self):
         """
-        Перестраивает layout: берёт send_box из BaseInputPage, добавляет
-        блок с камерой и плейсхолдер под общий чат (придёт через attach_chat).
+        Перестраивает layout: сверху большой блок камеры с плашкой действий,
+        снизу — чат и поле ввода. Чат подключается через attach_chat.
         """
-        # 1. Отсоединяем send_box от текущего родителя (старый сплиттер)
         self.send_box.setParent(None)
 
-        # 2. Полностью очищаем старый layout (без удаления самих виджетов)
         old_layout = self.layout()
         if old_layout is not None:
-            # Извлекаем все элементы
             while old_layout.count():
                 item = old_layout.takeAt(0)
                 w = item.widget()
                 if w is not None:
                     w.setParent(None)
-            # Убираем сам layout — присваиваем временному объекту, чтобы Qt его удалил
             QWidget().setLayout(old_layout)
 
-        # 3. Новый корневой layout
         main_lay = QVBoxLayout(self)
         main_lay.setContentsMargins(0, 0, 0, 0)
         main_lay.setSpacing(0)
 
-        # 4. Вертикальный сплиттер: чат сверху, нижний блок снизу
         self.chat_splitter = QSplitter(Qt.Orientation.Vertical, self)
         self.chat_splitter.setObjectName("cameraSplitter")
-        self.chat_splitter.setHandleWidth(6)
+        self.chat_splitter.setHandleWidth(10)
         self.chat_splitter.setChildrenCollapsible(False)
 
-        # 5. Нижний блок: send_box слева, камера справа
-        bottom_widget = QWidget(self.chat_splitter)
-        bottom_lay = QHBoxLayout(bottom_widget)
-        bottom_lay.setContentsMargins(0, 0, 0, 0)
-        bottom_lay.setSpacing(10)
-
-        # send_box из базового класса
-        self.send_box.setParent(bottom_widget)
-        bottom_lay.addWidget(self.send_box, stretch=1)
-
-        # Блок камеры
-        self.camera_frame = QFrame(bottom_widget)
+        self.camera_frame = QFrame(self.chat_splitter)
         self.camera_frame.setObjectName("gesturesCameraFrame")
-        bottom_lay.addWidget(self.camera_frame, stretch=1)
+        self.camera_frame.setMinimumHeight(300)
 
         camera_lay = QVBoxLayout(self.camera_frame)
         camera_lay.setContentsMargins(10, 10, 10, 10)
-        camera_lay.setSpacing(5)
+        camera_lay.setSpacing(8)
 
         self.camera_preview_label = QLabel("Нажмите «Старт» для запуска", self.camera_frame)
         self.camera_preview_label.setObjectName("cameraPreviewLabel")
         self.camera_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.camera_preview_label.setMinimumSize(320, 240)
+        self.camera_preview_label.setMinimumSize(420, 260)
+        self.camera_preview_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self.camera_preview_label.setScaledContents(False)
         camera_lay.addWidget(self.camera_preview_label, stretch=1)
+
+        self.status_frame = QFrame(self.camera_frame)
+        self.status_frame.setObjectName("gestureStatusPlaque")
+        status_lay = QHBoxLayout(self.status_frame)
+        status_lay.setContentsMargins(14, 8, 14, 8)
+
+        self.status_label = QLabel(self._idle_status_text(), self.status_frame)
+        self.status_label.setObjectName("gestureStatusLabel")
+        self.status_label.setWordWrap(True)
+        self.status_label.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.status_label.setMinimumHeight(40)
+        status_lay.addWidget(self.status_label, 1)
+        camera_lay.addWidget(self.status_frame)
 
         btn_layout = QHBoxLayout()
         btn_layout.setSpacing(10)
@@ -168,18 +181,49 @@ class GesturesPage(BaseInputPage):
 
         btn_layout.addWidget(self.start_btn)
         btn_layout.addWidget(self.stop_btn)
+        btn_layout.addStretch(1)
         camera_lay.addLayout(btn_layout)
 
-        # 6. Собираем сплиттер: плейсхолдер под общий чат + нижний блок
-        self._chat_placeholder = QWidget()
-        self._chat_placeholder.setMinimumHeight(200)
-        self.chat_splitter.addWidget(self._chat_placeholder)
-        self.chat_splitter.addWidget(bottom_widget)
-        self.chat_splitter.setSizes([400, 250])
+        self.chat_panel = QWidget(self.chat_splitter)
+        self.chat_panel.setMinimumHeight(190)
+        self._chat_panel_lay = QVBoxLayout(self.chat_panel)
+        self._chat_panel_lay.setContentsMargins(0, 0, 0, 0)
+        self._chat_panel_lay.setSpacing(8)
+
+        self._chat_placeholder = QWidget(self.chat_panel)
+        self._chat_placeholder.setMinimumHeight(120)
+        self._chat_panel_lay.addWidget(self._chat_placeholder, 1)
+
+        self.send_box.setParent(self.chat_panel)
+        self._chat_panel_lay.addWidget(self.send_box)
+
+        self.chat_splitter.addWidget(self.camera_frame)
+        self.chat_splitter.addWidget(self.chat_panel)
+        self.chat_splitter.setSizes([540, 260])
         self.chat_splitter.setStretchFactor(0, 1)
         self.chat_splitter.setStretchFactor(1, 0)
 
         main_lay.addWidget(self.chat_splitter)
+
+    def attach_chat(self, dialog_box):
+        if self.dialog_box is dialog_box and dialog_box.parentWidget() is self.chat_panel:
+            return
+        self.dialog_box = dialog_box
+        dialog_box.setParent(None)
+
+        if self._chat_placeholder is not None:
+            self._chat_placeholder.setParent(None)
+            self._chat_placeholder.deleteLater()
+            self._chat_placeholder = None
+
+        self._chat_panel_lay.insertWidget(0, dialog_box, 1)
+        if len(self._chat_sizes) == self.chat_splitter.count():
+            self.chat_splitter.setSizes(self._chat_sizes)
+        else:
+            total = max(1, sum(self.chat_splitter.sizes()))
+            camera_share = max(280, int(total * 0.66))
+            self.chat_splitter.setSizes([camera_share, total - camera_share])
+        dialog_box.show()
 
     # ---------- Управление камерой ----------
 
@@ -196,6 +240,9 @@ class GesturesPage(BaseInputPage):
             return
 
         self.send_box.reset_gesture_state()
+        self.camera_preview_label.clear()
+        self.camera_preview_label.setText("Запуск камеры…")
+        self._set_status_text("Запуск камеры…")
 
         camera_index = get_settings_config_value("camera_index")
         self.camera_thread = _import_gesture_camera_thread()(
@@ -233,6 +280,7 @@ class GesturesPage(BaseInputPage):
         self.stop_btn.setEnabled(False)
         self.camera_preview_label.clear()
         self.camera_preview_label.setText("Нажмите «Старт» для запуска")
+        self._set_status_text(self._idle_status_text())
 
     def _on_camera_thread_finished(self):
         if self.sender() is not self.camera_thread:
@@ -255,14 +303,19 @@ class GesturesPage(BaseInputPage):
         self.camera_preview_label.setPixmap(QPixmap.fromImage(rounded))
 
     def on_status_ready(self, status: str):
-        # Ошибки камеры/потока показываем в превью, чтобы пользователь
-        # видел причину, а не только лог в консоли
-        if "Ошибка" in status:
-            self.camera_preview_label.setPixmap(QPixmap())
-            self.camera_preview_label.setText(status)
-        elif self.camera_thread is None:
+        if status == self._last_status_text:
             return
-        logger("GesturesPage", "DEBUG", f"Статус жестов: {status}")
+        if "Ошибка" in status:
+            self._set_status_text(status)
+            self.camera_preview_label.setPixmap(QPixmap())
+            self.camera_preview_label.setText(
+                "Ошибка камеры — подробности в плашке статуса"
+            )
+            logger("GesturesPage", "ERROR", f"Статус жестов: {status}")
+            return
+        if self.camera_thread is None:
+            return
+        self._set_status_text(status)
 
     @staticmethod
     def _rounded_image(image: QImage, radius: int = 12) -> QImage:
