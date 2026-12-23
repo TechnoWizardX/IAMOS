@@ -5,7 +5,8 @@ import threading
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
-                             QSizePolicy, QSplitter, QVBoxLayout)
+                             QSizePolicy, QSplitter, QStackedLayout,
+                             QVBoxLayout, QWidget)
 
 from src.gui.pages.base_input_page import BaseInputPage
 from src.gui.widgets.chat_widget import ChatWidget
@@ -39,6 +40,7 @@ class GesturesPage(BaseInputPage):
 
     _gesture_module_loaded = Signal(bool)
     CHAT_VARIANT = ChatWidget.JOINED
+    _DEFAULT_CAMERA_ASPECT_RATIO = 16 / 9
 
     def __init__(self):
         super().__init__()
@@ -52,11 +54,19 @@ class GesturesPage(BaseInputPage):
         self._chat_sizes = []
         self._gesture_loading = False
         self._gesture_ready = False
+        self._camera_running = False
+        self._camera_aspect_ratio = self._DEFAULT_CAMERA_ASPECT_RATIO
         self._gesture_module_loaded.connect(self._on_gesture_module_loaded)
+        self._sync_camera_button()
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._update_camera_max_height()
         self._preload_gesture_module()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_camera_max_height()
 
     def _preload_gesture_module(self):
         """Готовит mediapipe в фоне, чтобы «Старт» не подвешивал интерфейс."""
@@ -64,7 +74,7 @@ class GesturesPage(BaseInputPage):
             return
 
         self._gesture_loading = True
-        self.start_btn.setEnabled(False)
+        self._sync_camera_button()
         self.camera_preview_label.setText("Подготовка модуля жестов…")
         self._set_status_text("Подготовка модуля жестов…")
 
@@ -92,7 +102,7 @@ class GesturesPage(BaseInputPage):
     def _on_gesture_module_loaded(self, success: bool):
         self._gesture_loading = False
         self._gesture_ready = success
-        self.start_btn.setEnabled(True)
+        self._sync_camera_button()
         if success:
             self.camera_preview_label.setText("Нажмите «Старт» для запуска")
             self._set_status_text(self._idle_status_text())
@@ -125,9 +135,9 @@ class GesturesPage(BaseInputPage):
         self.camera_frame.setObjectName("gesturesCameraFrame")
         self.camera_frame.setMinimumHeight(300)
 
-        camera_lay = QVBoxLayout(self.camera_frame)
-        camera_lay.setContentsMargins(10, 10, 10, 10)
-        camera_lay.setSpacing(8)
+        self.camera_lay = QStackedLayout(self.camera_frame)
+        self.camera_lay.setContentsMargins(0, 0, 0, 0)
+        self.camera_lay.setStackingMode(QStackedLayout.StackingMode.StackAll)
 
         self.camera_preview_label = QLabel("Нажмите «Старт» для запуска", self.camera_frame)
         self.camera_preview_label.setObjectName("cameraPreviewLabel")
@@ -137,9 +147,16 @@ class GesturesPage(BaseInputPage):
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
         self.camera_preview_label.setScaledContents(False)
-        camera_lay.addWidget(self.camera_preview_label, stretch=1)
+        self.camera_lay.addWidget(self.camera_preview_label)
 
-        self.status_frame = QFrame(self.camera_frame)
+        self.camera_overlay = QWidget(self.camera_frame)
+        self.camera_overlay.setObjectName("gestureCameraOverlay")
+        overlay_lay = QVBoxLayout(self.camera_overlay)
+        overlay_lay.setContentsMargins(10, 10, 10, 10)
+        overlay_lay.setSpacing(8)
+        overlay_lay.addStretch(1)
+
+        self.status_frame = QFrame(self.camera_overlay)
         self.status_frame.setObjectName("gestureStatusPlaque")
         status_lay = QHBoxLayout(self.status_frame)
         status_lay.setContentsMargins(14, 8, 14, 8)
@@ -152,24 +169,23 @@ class GesturesPage(BaseInputPage):
         )
         self.status_label.setMinimumHeight(40)
         status_lay.addWidget(self.status_label, 1)
-        camera_lay.addWidget(self.status_frame)
+        overlay_lay.addWidget(self.status_frame)
 
         btn_layout = QHBoxLayout()
         btn_layout.setSpacing(10)
 
-        self.start_btn = QPushButton("Старт", self.camera_frame)
-        self.start_btn.setObjectName("accentButton")
-        self.start_btn.clicked.connect(self.start_camera)
+        self.camera_btn = QPushButton("Старт", self.camera_overlay)
+        self.camera_btn.setObjectName("accentButton")
+        self.camera_btn.setToolTip("Запустить камеру")
+        self.camera_btn.clicked.connect(self.toggle_camera)
 
-        self.stop_btn = QPushButton("Стоп", self.camera_frame)
-        self.stop_btn.setObjectName("dangerButton")
-        self.stop_btn.clicked.connect(self.stop_camera)
-        self.stop_btn.setEnabled(False)
-
-        btn_layout.addWidget(self.start_btn)
-        btn_layout.addWidget(self.stop_btn)
+        btn_layout.addWidget(self.camera_btn)
         btn_layout.addStretch(1)
-        camera_lay.addLayout(btn_layout)
+        overlay_lay.addLayout(btn_layout)
+
+        self.camera_lay.addWidget(self.camera_overlay)
+        self.camera_lay.setCurrentWidget(self.camera_overlay)
+        self.camera_overlay.raise_()
 
         self.chat_widget.setParent(self.chat_splitter)
         self.chat_widget.setMinimumHeight(210)
@@ -207,6 +223,46 @@ class GesturesPage(BaseInputPage):
 
     # ---------- Управление камерой ----------
 
+    def _sync_camera_button(self):
+        if not hasattr(self, "camera_btn"):
+            return
+        running = self._camera_running
+        self.camera_btn.setText("Стоп" if running else "Старт")
+        self.camera_btn.setObjectName(
+            "dangerButton" if running else "accentButton"
+        )
+        self.camera_btn.setToolTip(
+            "Остановить камеру" if running else "Запустить камеру"
+        )
+        self.camera_btn.setEnabled(
+            running or (self._gesture_ready and not self._gesture_loading)
+        )
+        style = self.camera_btn.style()
+        if style is not None:
+            style.unpolish(self.camera_btn)
+            style.polish(self.camera_btn)
+        self.camera_btn.update()
+
+    def toggle_camera(self):
+        if self._camera_running:
+            self.stop_camera()
+        else:
+            self.start_camera()
+
+    def _update_camera_max_height(self):
+        camera_frame = getattr(self, "camera_frame", None)
+        if camera_frame is None:
+            return
+        width = camera_frame.width()
+        if width <= 0 or self._camera_aspect_ratio <= 0:
+            return
+        target_height = max(
+            camera_frame.minimumHeight(),
+            int(round(width / self._camera_aspect_ratio)),
+        )
+        if camera_frame.maximumHeight() != target_height:
+            camera_frame.setMaximumHeight(target_height)
+
     def start_camera(self):
         if self.camera_thread is not None:
             if self.camera_thread.isRunning():
@@ -236,8 +292,8 @@ class GesturesPage(BaseInputPage):
         self.camera_thread.finished.connect(self._on_camera_thread_finished)
         self.camera_thread.start()
 
-        self.start_btn.setEnabled(False)
-        self.stop_btn.setEnabled(True)
+        self._camera_running = True
+        self._sync_camera_button()
 
     def stop_camera(self):
         thread = self.camera_thread
@@ -256,8 +312,8 @@ class GesturesPage(BaseInputPage):
                         pass
             thread.stop()
 
-        self.start_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self._camera_running = False
+        self._sync_camera_button()
         self.camera_preview_label.clear()
         self.camera_preview_label.setText("Нажмите «Старт» для запуска")
         self._set_status_text(self._idle_status_text())
@@ -266,20 +322,23 @@ class GesturesPage(BaseInputPage):
         if self.sender() is not self.camera_thread:
             return
         self.camera_thread = None
-        self.start_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self._camera_running = False
+        self._sync_camera_button()
 
     def on_frame_ready(self, q_image: QImage):
         """Отображает кадр с камеры со скруглёнными углами."""
         if self.camera_thread is None or q_image.isNull():
             return
+        if q_image.width() > 0 and q_image.height() > 0:
+            self._camera_aspect_ratio = q_image.width() / q_image.height()
+        self._update_camera_max_height()
         label_size = self.camera_preview_label.size()
         scaled = q_image.scaled(
             label_size.width(), label_size.height(),
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
-        rounded = self._rounded_image(scaled, radius=8)
+        rounded = self._rounded_image(scaled, radius=12)
         self.camera_preview_label.setPixmap(QPixmap.fromImage(rounded))
 
     def on_status_ready(self, status: str):
