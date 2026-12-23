@@ -5,9 +5,10 @@ import threading
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
-                             QSizePolicy, QSplitter, QVBoxLayout, QWidget)
+                             QSizePolicy, QSplitter, QVBoxLayout)
 
 from src.gui.pages.base_input_page import BaseInputPage
+from src.gui.widgets.chat_widget import ChatWidget
 from src.utils.config_manager import get_settings_config_value
 from src.utils.icons import set_theme_icon
 from src.utils.logger import logger
@@ -37,6 +38,7 @@ class GesturesPage(BaseInputPage):
     """
 
     _gesture_module_loaded = Signal(bool)
+    CHAT_VARIANT = ChatWidget.JOINED
 
     def __init__(self):
         super().__init__()
@@ -47,11 +49,10 @@ class GesturesPage(BaseInputPage):
         self._gesture_processing = False
         self._last_gesture_text = ""
         self._last_status_text = ""
+        self._chat_sizes = []
         self._gesture_loading = False
         self._gesture_ready = False
         self._gesture_module_loaded.connect(self._on_gesture_module_loaded)
-
-        self._rebuild_layout()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -109,29 +110,15 @@ class GesturesPage(BaseInputPage):
         self._last_status_text = text
         self.status_label.setText(text)
 
-    def _rebuild_layout(self):
-        """
-        Перестраивает layout: сверху большой блок камеры с плашкой действий,
-        снизу — чат и поле ввода. Чат подключается через attach_chat.
-        """
-        self.send_box.setParent(None)
-
-        old_layout = self.layout()
-        if old_layout is not None:
-            while old_layout.count():
-                item = old_layout.takeAt(0)
-                w = item.widget()
-                if w is not None:
-                    w.setParent(None)
-            QWidget().setLayout(old_layout)
-
+    def _setup_layout(self):
+        """Сверху большой блок камеры с плашкой действий, снизу чат."""
         main_lay = QVBoxLayout(self)
         main_lay.setContentsMargins(0, 0, 0, 0)
         main_lay.setSpacing(0)
 
         self.chat_splitter = QSplitter(Qt.Orientation.Vertical, self)
         self.chat_splitter.setObjectName("cameraSplitter")
-        self.chat_splitter.setHandleWidth(10)
+        self.chat_splitter.setHandleWidth(4)
         self.chat_splitter.setChildrenCollapsible(False)
 
         self.camera_frame = QFrame(self.chat_splitter)
@@ -184,46 +171,39 @@ class GesturesPage(BaseInputPage):
         btn_layout.addStretch(1)
         camera_lay.addLayout(btn_layout)
 
-        self.chat_panel = QWidget(self.chat_splitter)
-        self.chat_panel.setMinimumHeight(190)
-        self._chat_panel_lay = QVBoxLayout(self.chat_panel)
-        self._chat_panel_lay.setContentsMargins(0, 0, 0, 0)
-        self._chat_panel_lay.setSpacing(8)
-
-        self._chat_placeholder = QWidget(self.chat_panel)
-        self._chat_placeholder.setMinimumHeight(120)
-        self._chat_panel_lay.addWidget(self._chat_placeholder, 1)
-
-        self.send_box.setParent(self.chat_panel)
-        self._chat_panel_lay.addWidget(self.send_box)
+        self.chat_widget.setParent(self.chat_splitter)
+        self.chat_widget.setMinimumHeight(210)
 
         self.chat_splitter.addWidget(self.camera_frame)
-        self.chat_splitter.addWidget(self.chat_panel)
-        self.chat_splitter.setSizes([540, 260])
+        self.chat_splitter.addWidget(self.chat_widget)
+        self.chat_splitter.setSizes([560, 230])
         self.chat_splitter.setStretchFactor(0, 1)
         self.chat_splitter.setStretchFactor(1, 0)
 
         main_lay.addWidget(self.chat_splitter)
 
     def attach_chat(self, dialog_box):
-        if self.dialog_box is dialog_box and dialog_box.parentWidget() is self.chat_panel:
+        already_attached = (
+            self.dialog_box is dialog_box
+            and dialog_box.parentWidget() is self.chat_widget.splitter
+        )
+        super().attach_chat(dialog_box)
+        if already_attached:
             return
-        self.dialog_box = dialog_box
-        dialog_box.setParent(None)
-
-        if self._chat_placeholder is not None:
-            self._chat_placeholder.setParent(None)
-            self._chat_placeholder.deleteLater()
-            self._chat_placeholder = None
-
-        self._chat_panel_lay.insertWidget(0, dialog_box, 1)
         if len(self._chat_sizes) == self.chat_splitter.count():
             self.chat_splitter.setSizes(self._chat_sizes)
         else:
-            total = max(1, sum(self.chat_splitter.sizes()))
-            camera_share = max(280, int(total * 0.66))
-            self.chat_splitter.setSizes([camera_share, total - camera_share])
-        dialog_box.show()
+            total = sum(self.chat_splitter.sizes())
+            if total < 300:
+                self.chat_splitter.setSizes([560, 230])
+            else:
+                camera_share = max(300, int(total * 0.71))
+                self.chat_splitter.setSizes([camera_share, total - camera_share])
+
+    def hideEvent(self, event):
+        if self.dialog_box is not None and hasattr(self, "chat_splitter"):
+            self._chat_sizes = self.chat_splitter.sizes()
+        super().hideEvent(event)
 
     # ---------- Управление камерой ----------
 

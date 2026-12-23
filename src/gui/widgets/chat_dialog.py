@@ -84,6 +84,8 @@ class DialogBox(QWidget):
         # пропустила новые сообщения
         if not self._history_loaded or self._history_dirty:
             self.load_history()
+        else:
+            QTimer.singleShot(0, self._scroll_to_bottom)
 
     _FOLLOW_THRESHOLD = 40  # px от низа, считаемся «у низа»
 
@@ -100,6 +102,13 @@ class DialogBox(QWidget):
     def _scroll_to_bottom(self):
         scroll_bar = self.scroll_area.verticalScrollBar()
         self._auto_follow = True
+        scroll_bar.setValue(scroll_bar.maximum())
+        QTimer.singleShot(0, self._follow_bottom_after_layout)
+
+    def _follow_bottom_after_layout(self):
+        if not self._auto_follow:
+            return
+        scroll_bar = self.scroll_area.verticalScrollBar()
         scroll_bar.setValue(scroll_bar.maximum())
 
     def _on_message_sent(self, author: str, text: str):

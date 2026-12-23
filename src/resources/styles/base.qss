@@ -37,6 +37,34 @@ QFrame#chatSendBoxFrame {
     border-radius: 16px;
 }
 
+QWidget#chatWidget {
+    background-color: transparent;
+    border-radius: 16px;
+}
+
+QWidget#chatWidget[chatVariant="joined"] {
+    background-color: {{bg_2}};
+    border: 4px solid {{border_1}};
+    border-radius: 16px;
+}
+
+QFrame#dialogFrame[chatVariant="joined"] {
+    background-color: transparent;
+    border: none;
+    border-radius: 0px;
+}
+
+QFrame#chatSendBoxFrame[chatVariant="joined"] {
+    background-color: transparent;
+    border: none;
+    border-top: 4px solid {{border_1}};
+    border-radius: 0px;
+}
+
+QTextEdit#chatSendInput[chatVariant="joined"] {
+    border-radius: 16px;
+}
+
 QFrame#accentFrame {
     background-color: {{accent_1}};
     border-radius: 2px;
@@ -416,15 +444,18 @@ QSplitter#mainSplitter::handle:hover, QSplitter#mainSplitter::handle:pressed {
     background-color: transparent;
 }
 
-QSplitter#cameraSplitter::handle:vertical {
+QSplitter#cameraSplitter::handle:vertical,
+QSplitter#chatSplitter::handle:vertical {
     background-color: {{bg_3}};
-    border-radius: 3px;
-    margin: 2px 180px;
-    min-height: 8px;
+    border-radius: 2px;
+    margin: 0px 180px;
+    min-height: 4px;
 }
 
 QSplitter#cameraSplitter::handle:vertical:hover,
-QSplitter#cameraSplitter::handle:vertical:pressed {
+QSplitter#cameraSplitter::handle:vertical:pressed,
+QSplitter#chatSplitter::handle:vertical:hover,
+QSplitter#chatSplitter::handle:vertical:pressed {
     background-color: {{accent_1}};
 }
 

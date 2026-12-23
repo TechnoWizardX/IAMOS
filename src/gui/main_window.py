@@ -56,7 +56,7 @@ class UserInterface(QMainWindow):
         # Сплиттер для изменения размера боковой панели и контента
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.main_splitter.setObjectName("mainSplitter")
-        self.main_splitter.setHandleWidth(6)
+        self.main_splitter.setHandleWidth(4)
         self.main_splitter.setChildrenCollapsible(False)
         
         self.settings_page = SettingsPage(api_key)

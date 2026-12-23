@@ -99,6 +99,21 @@ class DialogBoxHistoryTests(unittest.TestCase):
         self.assertEqual(len(self._message_widgets()), 30)
         self.assertEqual(self.calls[-1], (30, 0))
 
+    def test_returning_to_chat_scrolls_to_latest_message(self):
+        self.dialog.show()
+        _APP.processEvents()
+        scroll_bar = self.dialog.scroll_area.verticalScrollBar()
+        self.assertGreater(scroll_bar.maximum(), 0)
+        self.assertEqual(scroll_bar.value(), scroll_bar.maximum())
+
+        scroll_bar.setValue(0)
+        self.dialog.hide()
+        self.dialog.show()
+        _APP.processEvents()
+        _APP.processEvents()
+
+        self.assertEqual(scroll_bar.value(), scroll_bar.maximum())
+
     def test_hidden_dialog_defers_live_messages_until_next_show(self):
         self.dialog.show()
         _APP.processEvents()
