@@ -184,16 +184,18 @@ class GesturesPage(BaseInputPage):
     # ---------- Управление камерой ----------
 
     def start_camera(self):
-        if self.camera_thread is not None and self.camera_thread.isRunning():
-            return
+        if self.camera_thread is not None:
+            if self.camera_thread.isRunning():
+                return
+            # Поток уже завершился (например, из-за ошибки) — убираем старый
+            self.stop_camera()
 
         if not self._gesture_ready:
             # Импорт mediapipe ещё идёт в фоне — не блокируем интерфейс.
             self._preload_gesture_module()
             return
 
-        self.send_box._last_gesture_text = ""
-        self.send_box._gesture_processing = False
+        self.send_box.reset_gesture_state()
 
         camera_index = get_settings_config_value("camera_index")
         self.camera_thread = _import_gesture_camera_thread()(
@@ -204,29 +206,44 @@ class GesturesPage(BaseInputPage):
         self.camera_thread.command_ready.connect(
             lambda cmd: self.send_box.gesture_text_ready.emit(cmd)
         )
+        self.camera_thread.finished.connect(self._on_camera_thread_finished)
         self.camera_thread.start()
 
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
 
     def stop_camera(self):
-        if self.camera_thread is not None:
-            if self.camera_thread.isRunning():
-                self.camera_thread.frame_ready.disconnect()
-                self.camera_thread.status_ready.disconnect()
-                self.camera_thread.command_ready.disconnect()
-            self.camera_thread.stop()
-            self.camera_thread.wait()
-            self.camera_thread = None
+        thread = self.camera_thread
+        self.camera_thread = None
+        if thread is not None:
+            if thread.isRunning():
+                for signal in (
+                    thread.frame_ready,
+                    thread.status_ready,
+                    thread.command_ready,
+                    thread.finished,
+                ):
+                    try:
+                        signal.disconnect()
+                    except (RuntimeError, TypeError):
+                        pass
+            thread.stop()
 
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self.camera_preview_label.clear()
         self.camera_preview_label.setText("Нажмите «Старт» для запуска")
 
+    def _on_camera_thread_finished(self):
+        if self.sender() is not self.camera_thread:
+            return
+        self.camera_thread = None
+        self.start_btn.setEnabled(True)
+        self.stop_btn.setEnabled(False)
+
     def on_frame_ready(self, q_image: QImage):
         """Отображает кадр с камеры со скруглёнными углами."""
-        if q_image.isNull():
+        if self.camera_thread is None or q_image.isNull():
             return
         label_size = self.camera_preview_label.size()
         scaled = q_image.scaled(
@@ -243,7 +260,9 @@ class GesturesPage(BaseInputPage):
         if "Ошибка" in status:
             self.camera_preview_label.setPixmap(QPixmap())
             self.camera_preview_label.setText(status)
-        print(f"Статус жестов: {status}")
+        elif self.camera_thread is None:
+            return
+        logger("GesturesPage", "DEBUG", f"Статус жестов: {status}")
 
     @staticmethod
     def _rounded_image(image: QImage, radius: int = 12) -> QImage:

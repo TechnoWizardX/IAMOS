@@ -120,38 +120,45 @@ class ChatSendBox(QWidget):
         self._voice_processing = False
 
 
+    def reset_gesture_state(self):
+        """Сбрасывает состояние обработки жестовых команд (при старте камеры)."""
+        self._gesture_processing = False
+        self._last_gesture_text = ""
+
     def handle_gesture_command(self, text: str):
-        """Обрабатывает команду из жестового ввода (действие + объект)"""
-        # Защита от дублирования
-        if text == self._last_gesture_text or self._gesture_processing or not text.strip():
+        """Обрабатывает команду из жестового ввода (действие + объект).
+
+        Повтор одной и той же команды разрешён: антидребезг обеспечивает
+        cooldown в GestureProcessor.
+        """
+        if self._gesture_processing or not text.strip():
             return
-        print(f"Gesture command received: {text}")
         self._gesture_processing = True
         self._last_gesture_text = text
+        try:
+            # Проверяем состояние переключателя из настроек
+            send_directly = False
+            main_window = self.window()
+            if hasattr(main_window, 'settings_page'):
+                send_directly = main_window.settings_page.is_gesture_toggle_checked()
 
-        # Проверяем состояние переключателя из настроек
-        send_directly = False
-        main_window = self.window()
-        if hasattr(main_window, 'settings_page'):
-            send_directly = main_window.settings_page.is_gesture_toggle_checked()
-
-        if send_directly:
-            # Отправляем сразу в чат
-            add_message("user", text)
-            ui_signals.message_sent.emit("user", text)
-        else:
-            # Вставляем текст в поле ввода
-            current_text = self.chat_send_input.toPlainText()
-            if current_text:
-                self.chat_send_input.setPlainText(current_text + " " + text)
+            if send_directly:
+                # Отправляем сразу в чат
+                add_message("user", text)
+                ui_signals.message_sent.emit("user", text)
             else:
-                self.chat_send_input.setPlainText(text)
-            # Перемещаем курсор в конец
-            cursor = self.chat_send_input.textCursor()
-            cursor.movePosition(cursor.MoveOperation.End)
-            self.chat_send_input.setTextCursor(cursor)
-
-        self._gesture_processing = False
+                # Вставляем текст в поле ввода
+                current_text = self.chat_send_input.toPlainText()
+                if current_text:
+                    self.chat_send_input.setPlainText(current_text + " " + text)
+                else:
+                    self.chat_send_input.setPlainText(text)
+                # Перемещаем курсор в конец
+                cursor = self.chat_send_input.textCursor()
+                cursor.movePosition(cursor.MoveOperation.End)
+                self.chat_send_input.setTextCursor(cursor)
+        finally:
+            self._gesture_processing = False
 
     def _on_primary_clicked(self):
         """Кнопка работает как отправка или как отмена текущего запроса."""

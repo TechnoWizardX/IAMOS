@@ -5,14 +5,16 @@
       "description": "Активация режима яркости",
       "finger_pattern": [false, true, false, false, false],
       "action": "activate_brightness",
-      "hint": "Режим яркости"
+      "hint": "Режим яркости",
+      "hold_seconds": 1.5
     },
     "three_fingers": {
       "name": "3 пальца",
       "description": "Активация режима звука",
       "finger_pattern": [false, true, true, true, false],
       "action": "activate_sound",
-      "hint": "Режим звука"
+      "hint": "Режим звука",
+      "hold_seconds": 1.5
     },
     "open_hand": {
       "name": "Ладонь",
@@ -34,14 +36,15 @@
       "name": "Круг (большой + указательный)",
       "description": "Действие: открыть",
       "command_name": "открой",
-      "circle_threshold": 0.05,
-      "hold_frames": 50
+      "circle_threshold": 0.3,
+      "hold_seconds": 1.5
     },
     "fist_close": {
       "name": "Кулак (сжатая ладонь)",
       "description": "Действие: закрыть",
       "command_name": "закрой",
-      "hold_frames": 40
+      "hold_seconds": 1.3,
+      "max_pip_angle": 120
     }
   },
   "objects": {
@@ -50,21 +53,21 @@
       "description": "Объект: браузер",
       "command_name": "браузер",
       "finger_pattern": [false, true, false, false, false],
-      "hold_frames": 50
+      "hold_seconds": 1.5
     },
     "two_fingers_explorer": {
       "name": "2 пальца (указательный+средний)",
       "description": "Объект: проводник",
       "command_name": "проводник",
       "finger_pattern": [false, true, true, false, false],
-      "hold_frames": 50
+      "hold_seconds": 1.5
     },
     "three_fingers_settings": {
       "name": "3 пальца (указательный+средний+безымянный)",
       "description": "Объект: настройки",
       "command_name": "настройки",
       "finger_pattern": [false, true, true, true, false],
-      "hold_frames": 50
+      "hold_seconds": 1.5
     }
   },
   "modes": {
@@ -86,11 +89,15 @@
     "mode_active": "РЕЖИМ АКТИВЕН",
     "confirm_hint": "Удерживайте жест для активации",
     "action_prompt": "Покажите объект",
+    "action_cancel_hint": "Ладонь — отмена",
     "object_selected": "Объект выбран"
   },
   "settings": {
     "gesture_cooldown": 30,
+    "gesture_cooldown_seconds": 1.0,
     "gesture_display_time": 60,
+    "gesture_display_seconds": 2.0,
+    "pending_mode_timeout_seconds": 0.5,
     "min_distance": 30,
     "max_distance": 200,
     "camera_width": 1280,

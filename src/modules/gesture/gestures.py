@@ -7,8 +7,8 @@
 import json
 import math
 import os
-import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -17,6 +17,16 @@ import mediapipe as mp
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QImage
+
+try:
+    from src.utils.logger import get_logger
+except ImportError:  # запуск файла напрямую без корня проекта в sys.path
+    import logging
+
+    def get_logger(name: str = "gestures"):
+        return logging.getLogger(name)
+
+log = get_logger("gestures")
 
 try:
     import screen_brightness_control as sbc
@@ -36,8 +46,6 @@ try:
 except ImportError:
     PIL_AVAILABLE = False
 
-print(sys.executable)
-
 # ============================================================
 # КОНФИГУРАЦИЯ
 # ============================================================
@@ -50,7 +58,7 @@ def load_config() -> dict:
         with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
             return json.load(f)
     except (FileNotFoundError, json.JSONDecodeError) as e:
-        print(f"Ошибка загрузки конфигурации: {e}")
+        log.warning("Ошибка загрузки конфигурации: %s", e)
         return _default_config()
 
 
@@ -62,13 +70,15 @@ def _default_config() -> dict:
                 "name": "1 палец",
                 "finger_pattern": [False, True, False, False, False],
                 "action": "activate_brightness",
-                "hint": "Режим яркости"
+                "hint": "Режим яркости",
+                "hold_seconds": 1.5
             },
             "three_fingers": {
                 "name": "3 пальца",
                 "finger_pattern": [False, True, True, True, False],
                 "action": "activate_sound",
-                "hint": "Режим звука"
+                "hint": "Режим звука",
+                "hold_seconds": 1.5
             },
             "two_fingers": {
                 "name": "2 пальца",
@@ -88,8 +98,15 @@ def _default_config() -> dict:
                 "name": "Круг (большой + указательный)",
                 "description": "Действие: открыть",
                 "command_name": "открой",
-                "circle_threshold": 0.05,
-                "hold_frames": 50
+                "circle_threshold": 0.3,
+                "hold_seconds": 1.5
+            },
+            "fist_close": {
+                "name": "Кулак (сжатая ладонь)",
+                "description": "Действие: закрыть",
+                "command_name": "закрой",
+                "hold_seconds": 1.3,
+                "max_pip_angle": 120
             }
         },
         "objects": {
@@ -98,7 +115,21 @@ def _default_config() -> dict:
                 "description": "Объект: браузер",
                 "command_name": "браузер",
                 "finger_pattern": [False, True, False, False, False],
-                "hold_frames": 50
+                "hold_seconds": 1.5
+            },
+            "two_fingers_explorer": {
+                "name": "2 пальца (указательный+средний)",
+                "description": "Объект: проводник",
+                "command_name": "проводник",
+                "finger_pattern": [False, True, True, False, False],
+                "hold_seconds": 1.5
+            },
+            "three_fingers_settings": {
+                "name": "3 пальца (указательный+средний+безымянный)",
+                "description": "Объект: настройки",
+                "command_name": "настройки",
+                "finger_pattern": [False, True, True, True, False],
+                "hold_seconds": 1.5
             }
         },
         "modes": {
@@ -120,11 +151,15 @@ def _default_config() -> dict:
             "mode_active": "РЕЖИМ АКТИВЕН",
             "confirm_hint": "Удерживайте жест для активации",
             "action_prompt": "Покажите объект",
+            "action_cancel_hint": "Ладонь — отмена",
             "object_selected": "Объект выбран"
         },
         "settings": {
             "gesture_cooldown": 30,
+            "gesture_cooldown_seconds": 1.0,
             "gesture_display_time": 60,
+            "gesture_display_seconds": 2.0,
+            "pending_mode_timeout_seconds": 0.5,
             "min_distance": 30,
             "max_distance": 200,
             "camera_width": 1280,
@@ -190,6 +225,11 @@ class HandData:
     landmarks: list
     label: str
     finger_states: list
+    buffer_key: str = ""
+
+    def __post_init__(self):
+        if not self.buffer_key:
+            self.buffer_key = self.label
 
     @property
     def is_left(self) -> bool:
@@ -198,35 +238,51 @@ class HandData:
 
 @dataclass
 class GestureState:
-    """Состояние системы жестов."""
+    """Состояние системы жестов.
+
+    Все тайминги — в секундах по ``time.monotonic()``, поэтому удержание и
+    cooldown не зависят от фактического FPS камеры.
+    """
     current_mode: Optional[str] = None
     pending_mode: Optional[str] = None
     brightness_value: int = 50
     sound_value: int = 50
     smoothed_brightness: float = 50.0
     smoothed_sound: float = 50.0
-    gesture_cooldown: int = 0
     current_gesture: str = ""
     current_action: str = ""
-    gesture_timer: int = 0
+
+    # Время окончания показа текущего жеста в UI
+    gesture_display_until: float = 0.0
 
     # Удержание жеста
     hold_gesture_name: str = ""
     hold_progress: float = 0.0
-    hold_current_frames: int = 0
+    hold_started_at: float = 0.0
 
     # Система "действие + объект"
     action_mode: bool = False        # Ждём выбор объекта после подтверждения действия
     selected_action: str = ""        # Выбранное действие (напр. "открой")
     selected_object: str = ""        # Выбранный объект (напр. "браузер")
-    object_hold_frames: int = 0      # Счётчик удержания жеста объекта
+    object_hold_active: bool = False
+    object_hold_started_at: float = 0.0
+    object_hold_key: str = ""
+    object_hold_name: str = ""
     hold_action: bool = False        # Удержание жеста действия (круг)
     hold_action_progress: float = 0.0  # Прогресс удержания действия
-    # Буфер стабилизации жестов
-    finger_state_buffer: List = field(default_factory=list)
-    stable_finger_states: List = field(default_factory=lambda: [False] * 5)
-    circle_buffer: List = field(default_factory=list)
-    stable_circle: bool = False
+
+    # Глобальный cooldown после срабатывания
+    cooldown_until: float = 0.0
+
+    # Подтверждение режима: момент начала и момент потери жеста
+    pending_started_at: float = 0.0
+    pending_mismatch_at: float = 0.0
+
+    # Буферы стабилизации, отдельные для каждой руки (buffer_key)
+    finger_state_buffer: Dict[str, List] = field(default_factory=dict)
+    stable_finger_states: Dict[str, List] = field(default_factory=dict)
+    circle_buffer: Dict[str, List] = field(default_factory=dict)
+    stable_circle: Dict[str, bool] = field(default_factory=dict)
 
     def reset(self):
         """Полный сброс состояния."""
@@ -236,26 +292,6 @@ class GestureState:
     def current_value(self) -> int:
         """Текущее значение активного режима."""
         return self.brightness_value if self.current_mode == "brightness" else self.sound_value
-
-
-# ============================================================
-# МОДЕЛЬ
-# ============================================================
-def download_model() -> bool:
-    """Скачивает модель hand_landmarker.task, если её нет."""
-    if os.path.exists(MODEL_PATH):
-        return True
-
-    os.makedirs(MODEL_DIR, exist_ok=True)
-    print(f"  [МОДЕЛЬ] Загрузка модели...")
-    try:
-        import urllib.request
-        urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
-        print(f"  [МОДЕЛЬ] Модель загружена: {MODEL_PATH}")
-        return True
-    except Exception as e:
-        print(f"  [МОДЕЛЬ] Ошибка загрузки: {e}")
-        return False
 
 
 # ============================================================
@@ -277,7 +313,7 @@ class SoundController:
                 self.volume_interface = device.EndpointVolume
                 self.initialized = True
         except Exception as e:
-            print(f"Ошибка инициализации звука: {e}")
+            log.warning("Ошибка инициализации звука: %s", e)
 
     def set_volume(self, value: int):
         if self.initialized:
@@ -460,28 +496,30 @@ class GestureUtils:
         if os.path.exists(MODEL_PATH):
             return True
         os.makedirs(MODEL_DIR, exist_ok=True)
-        print(f"  [МОДЕЛЬ] Загрузка модели...")
+        log.info("Загрузка модели hand_landmarker…")
         try:
             import urllib.request
             urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
-            print(f"  [МОДЕЛЬ] Модель загружена: {MODEL_PATH}")
+            log.info("Модель загружена: %s", MODEL_PATH)
             return True
         except Exception as e:
-            print(f"  [МОДЕЛЬ] Ошибка загрузки: {e}")
+            log.error("Ошибка загрузки модели: %s", e)
             return False
 
     @staticmethod
-    def is_circle_gesture(landmarks, threshold: float = 0.05) -> bool:
+    def is_circle_gesture(landmarks, threshold: float = 0.3) -> bool:
         """
         Проверяет жест 'круг' (OK-жест):
-        - Кончики большого и указательного сомкнуты (dist < threshold).
+        - Кончики большого и указательного сомкнуты: расстояние между ними
+          нормировано на размер ладони, поэтому не зависит от удаления руки.
         - Средний, безымянный и мизинец достаточно выпрямлены
           (угол в PIP > 140°), чтобы исключить кулак и другие жесты.
         """
         thumb_tip = landmarks[4]
         index_tip = landmarks[8]
         dist = math.hypot(thumb_tip.x - index_tip.x, thumb_tip.y - index_tip.y)
-        if dist >= threshold:
+        hand_scale = GestureUtils._hand_scale(landmarks)
+        if dist / hand_scale >= threshold:
             return False
 
         # Проверяем, что остальные три пальца выпрямлены
@@ -520,13 +558,20 @@ class GestureUI:
 
     @staticmethod
     def draw_slider(frame, landmarks, finger_indices, color, min_dist=30, max_dist=200) -> int:
-        """Рисует слайдер между пальцами, возвращает значение 0-100."""
+        """Рисует слайдер между пальцами, возвращает значение 0-100.
+
+        Пороги заданы в пикселях для базовой ширины 1280 и масштабируются
+        под фактическое разрешение кадра.
+        """
         h, w, _ = frame.shape
         p1 = (int(landmarks[finger_indices[0]].x * w), int(landmarks[finger_indices[0]].y * h))
         p2 = (int(landmarks[finger_indices[1]].x * w), int(landmarks[finger_indices[1]].y * h))
 
         dist_val = GestureUtils.distance(p1, p2)
-        value = int(np.clip((dist_val - min_dist) / (max_dist - min_dist) * 100, 0, 100))
+        scale = w / 1280.0
+        scaled_min = min_dist * scale
+        scaled_max = max_dist * scale
+        value = int(np.clip((dist_val - scaled_min) / (scaled_max - scaled_min) * 100, 0, 100))
 
         cv2.line(frame, p1, p2, color, 3)
         cv2.circle(frame, p1, 8, color, -1)
@@ -593,10 +638,10 @@ class GestureUI:
     @staticmethod
     def draw_action_mode_ui(frame, action_name, font):
         """UI фазы выбора объекта — действие выбрано."""
-        h, w, _ = frame.shape
         lines = [
             (f"Действие: {action_name}", (255, 255, 0)),
             (UI_TEXTS.get("action_prompt", "Покажите объект"), (0, 255, 255)),
+            (UI_TEXTS.get("action_cancel_hint", "Ладонь — отмена"), (0, 200, 255)),
         ]
         return GestureUI._overlay_text(frame, lines, font)
 
@@ -680,21 +725,45 @@ class GestureProcessor:
         # MediaPipe
         self.landmarker = self._init_landmarker()
         self.font_small = GestureUI.get_font(24)
-
-        # Константы удержания
-        self.hold_required_frames = 50  # ~0.7 сек при 30 FPS
+        self._last_video_ts_ms = -1
 
         # Параметры буфера стабилизации
         self.STABILITY_BUFFER_SIZE = 5   # кадров для голосования
         self.STABILITY_THRESHOLD = 0.6   # доля кадров, при которой состояние считается стабильным
 
-    def _stabilize_finger_states(self, raw_states: list) -> list:
+        # Троттлинг системных эффектов (яркость/звук)
+        self._effect_interval = 0.05     # не чаще ~20 Гц
+        self._effect_min_delta = 2       # минимальное изменение в %
+        self._last_effect_time = 0.0
+        self._last_applied_brightness: Optional[int] = None
+        self._last_applied_sound: Optional[int] = None
+        self._brightness_enabled = BRIGHTNESS_AVAILABLE
+        self._sound_enabled = self.sound_controller.initialized
+        self._brightness_failures = 0
+        self._sound_failures = 0
+        self._max_effect_failures = 5
+
+        if self.sound_controller.initialized:
+            self._last_applied_sound = self.state.sound_value
+
+        if self._brightness_enabled:
+            try:
+                current = sbc.get_brightness()
+                if isinstance(current, (list, tuple)):
+                    current = current[0] if current else 50
+                self.state.brightness_value = int(current)
+                self.state.smoothed_brightness = float(current)
+                self._last_applied_brightness = int(current)
+            except Exception as e:
+                log.debug("Не удалось прочитать текущую яркость: %s", e)
+
+    def _stabilize_finger_states(self, raw_states: list, key: str = "default") -> list:
         """
         Буфер стабилизации пальцев: голосование по последним N кадрам.
-        Каждый палец считается поднятым только если он поднят в >=60% кадров.
-        Это устраняет дёрганье при дрожании руки.
+        Буфер ведётся отдельно для каждой руки (key), чтобы состояния рук
+        не смешивались.
         """
-        buf = self.state.finger_state_buffer
+        buf = self.state.finger_state_buffer.setdefault(key, [])
         buf.append(raw_states)
         if len(buf) > self.STABILITY_BUFFER_SIZE:
             buf.pop(0)
@@ -705,26 +774,27 @@ class GestureProcessor:
             votes = sum(1 for frame_states in buf if frame_states[i])
             stable.append(votes / n >= self.STABILITY_THRESHOLD)
 
-        self.state.stable_finger_states = stable
+        self.state.stable_finger_states[key] = stable
         return stable
 
-    def _stabilize_circle(self, raw_circle: bool) -> bool:
-        """Буфер стабилизации для жеста круга."""
-        buf = self.state.circle_buffer
+    def _stabilize_circle(self, raw_circle: bool, key: str = "default") -> bool:
+        """Буфер стабилизации для жеста круга, отдельный для каждой руки."""
+        buf = self.state.circle_buffer.setdefault(key, [])
         buf.append(raw_circle)
         if len(buf) > self.STABILITY_BUFFER_SIZE:
             buf.pop(0)
         n = len(buf)
         votes = sum(1 for v in buf if v)
-        self.state.stable_circle = votes / n >= self.STABILITY_THRESHOLD
-        return self.state.stable_circle
+        stable = votes / n >= self.STABILITY_THRESHOLD
+        self.state.stable_circle[key] = stable
+        return stable
 
     def _is_fist_gesture(self, fs: list, landmarks: list = None) -> bool:
         """
         Кулак: все четыре пальца опущены.
         Если переданы landmarks — дополнительно проверяем, что углы в PIP
-        каждого пальца < 100° (реально согнуты), что исключает
-        горизонтально вытянутую ладонь, опускающуюся по Y, но не сжатую.
+        каждого пальца меньше порога из конфига, что исключает
+        горизонтально вытянутую ладонь.
         """
         # Базовая проверка: большой не считаем, т.к. в кулаке он сбоку
         four_down = not fs[1] and not fs[2] and not fs[3] and not fs[4]
@@ -734,6 +804,7 @@ class GestureProcessor:
         if landmarks is None:
             return True
 
+        max_angle = ACTIONS.get("fist_close", {}).get("max_pip_angle", 120)
         # Уточнение: PIP-угол каждого пальца должен быть явно согнутым
         finger_joints = [
             (landmarks[5],  landmarks[6],  landmarks[7]),   # указательный MCP-PIP-DIP
@@ -743,20 +814,20 @@ class GestureProcessor:
         ]
         bent_count = sum(
             1 for mcp_lm, pip_lm, dip_lm in finger_joints
-            if GestureUtils._angle_between(mcp_lm, pip_lm, dip_lm) < 120
+            if GestureUtils._angle_between(mcp_lm, pip_lm, dip_lm) < max_angle
         )
         return bent_count >= 3
 
-    def _init_landmarker(self):  
-        """Инициализирует HandLandmarker."""
+    def _init_landmarker(self):
+        """Инициализирует HandLandmarker в режиме VIDEO (трекинг между кадрами)."""
         if not GestureUtils.download_model():
-            print("Ошибка: не удалось загрузить модель!")
+            log.error("Не удалось загрузить модель hand_landmarker")
             return None
 
         try:
             options = HandLandmarkerOptions(
                 base_options=BaseOptions(model_asset_path=MODEL_PATH),
-                running_mode=VisionRunningMode.IMAGE,
+                running_mode=VisionRunningMode.VIDEO,
                 num_hands=SETTINGS["max_hands"],
                 min_hand_detection_confidence=SETTINGS["detection_confidence"],
                 min_hand_presence_confidence=SETTINGS["tracking_confidence"],
@@ -764,14 +835,22 @@ class GestureProcessor:
             )
             return HandLandmarker.create_from_options(options)
         except Exception as e:
-            print(f"Ошибка инициализации HandLandmarker: {e}")
+            log.error("Ошибка инициализации HandLandmarker: %s", e)
             return None
 
+    def _next_video_timestamp_ms(self) -> int:
+        """Монотонно возрастающая метка времени в миллисекундах для VIDEO-режима."""
+        ts = int(time.monotonic() * 1000)
+        if ts <= self._last_video_ts_ms:
+            ts = self._last_video_ts_ms + 1
+        self._last_video_ts_ms = ts
+        return ts
+
     def _detect_hands(self, frame) -> Dict[str, HandData]:
-        """Детектирует руки и возвращает словарь {label: HandData}."""
+        """Детектирует руки и возвращает словарь {buffer_key: HandData}."""
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-        result = self.landmarker.detect(mp_image)
+        result = self.landmarker.detect_for_video(mp_image, self._next_video_timestamp_ms())
 
         hands = {}
         for idx, landmarks in enumerate(result.hand_landmarks):
@@ -779,11 +858,23 @@ class GestureProcessor:
             if idx < len(result.handedness) and result.handedness[idx]:
                 label = result.handedness[idx][0].category_name
 
+            key = label if label not in hands else f"{label}_{idx}"
             GestureUtils.draw_hand_skeleton(frame, landmarks)
             raw_states = GestureUtils.get_finger_states(landmarks)
-            # Стабилизируем состояние пальцев через буфер голосования
-            stable_states = self._stabilize_finger_states(raw_states)
-            hands[label] = HandData(landmarks, label, stable_states)
+            # Стабилизируем состояние пальцев отдельно для каждой руки
+            stable_states = self._stabilize_finger_states(raw_states, key)
+            hands[key] = HandData(landmarks, label, stable_states, key)
+
+        # Удаляем буферы исчезнувших рук, чтобы они не росли бесконечно
+        for store in (
+            self.state.finger_state_buffer,
+            self.state.stable_finger_states,
+            self.state.circle_buffer,
+            self.state.stable_circle,
+        ):
+            for key in list(store.keys()):
+                if key not in hands:
+                    del store[key]
 
         return hands
 
@@ -794,176 +885,318 @@ class GestureProcessor:
 
         is_brightness = self.state.current_mode == "brightness"
         mode_cfg = MODES[self.state.current_mode]
-        left_hand = hands.get("Left")
 
-        if not left_hand:
+        # Управляющая рука: предпочитаем левую, но принимаем любую доступную
+        control_hand = hands.get("Left") or next(iter(hands.values()), None)
+        if control_hand is None:
             return frame
 
-        raw = GestureUI.draw_slider(frame, left_hand.landmarks, self.control_fingers,
+        raw = GestureUI.draw_slider(frame, control_hand.landmarks, self.control_fingers,
                           mode_cfg["slider_color"], SETTINGS["min_distance"], SETTINGS["max_distance"])
 
         if is_brightness:
             self.state.smoothed_brightness = GestureUtils.smooth_value(self.state.smoothed_brightness, raw, self.smoothing)
             self.state.brightness_value = int(self.state.smoothed_brightness)
-
-            if BRIGHTNESS_AVAILABLE:
-                try:
-                    sbc.set_brightness(self.state.brightness_value)
-                except Exception as e:
-                    print(f"  Ошибка яркости: {e}")
         else:
             self.state.smoothed_sound = GestureUtils.smooth_value(self.state.smoothed_sound, raw, self.smoothing)
             self.state.sound_value = int(self.state.smoothed_sound)
-            print(f"  >>> Звук: {self.state.sound_value}% (raw: {raw})")
-            self.sound_controller.set_volume(self.state.sound_value)
+
+        now = time.monotonic()
+        if now - self._last_effect_time < self._effect_interval:
+            return frame
+        self._last_effect_time = now
+
+        if is_brightness:
+            self._apply_brightness(self.state.brightness_value)
+        else:
+            self._apply_sound(self.state.sound_value)
 
         return frame
 
+    def _apply_brightness(self, value: int):
+        """Применяет яркость с дед-зоной и защитой от серии ошибок."""
+        if not self._brightness_enabled:
+            return
+        if (self._last_applied_brightness is not None
+                and abs(value - self._last_applied_brightness) < self._effect_min_delta):
+            return
+        try:
+            sbc.set_brightness(value)
+            self._last_applied_brightness = value
+            self._brightness_failures = 0
+        except Exception as e:
+            self._brightness_failures += 1
+            if self._brightness_failures >= self._max_effect_failures:
+                self._brightness_enabled = False
+                log.error("Яркость отключена после %d ошибок: %s", self._brightness_failures, e)
+            else:
+                log.warning("Ошибка установки яркости: %s", e)
+
+    def _apply_sound(self, value: int):
+        """Применяет громкость с дед-зоной и защитой от серии ошибок."""
+        if not self._sound_enabled:
+            return
+        if (self._last_applied_sound is not None
+                and abs(value - self._last_applied_sound) < self._effect_min_delta):
+            return
+        try:
+            self.sound_controller.set_volume(value)
+            self._last_applied_sound = value
+            self._sound_failures = 0
+        except Exception as e:
+            self._sound_failures += 1
+            if self._sound_failures >= self._max_effect_failures:
+                self._sound_enabled = False
+                log.error("Звук отключён после %d ошибок: %s", self._sound_failures, e)
+            else:
+                log.warning("Ошибка установки громкости: %s", e)
+
+    def _hold_seconds(self, cfg: dict, default: float = 1.5) -> float:
+        """Длительность удержания в секундах (с поддержкой старого hold_frames)."""
+        if "hold_seconds" in cfg:
+            return max(0.1, float(cfg["hold_seconds"]))
+        if "hold_frames" in cfg:
+            return max(0.1, float(cfg["hold_frames"]) / 30.0)
+        return default
+
+    def _cooldown_seconds(self) -> float:
+        """Длительность cooldown в секундах."""
+        if "gesture_cooldown_seconds" in SETTINGS:
+            return max(0.0, float(SETTINGS["gesture_cooldown_seconds"]))
+        return max(0.0, float(SETTINGS.get("gesture_cooldown", 30)) / 30.0)
+
+    def _start_cooldown(self, now: float):
+        self.state.cooldown_until = now + self._cooldown_seconds()
+
+    def _reset_hold(self):
+        self.state.hold_started_at = 0.0
+        self.state.hold_progress = 0.0
+
+    def _reset_object_hold(self):
+        self.state.object_hold_active = False
+        self.state.object_hold_started_at = 0.0
+        self.state.object_hold_key = ""
+        self.state.object_hold_name = ""
+        self.state.hold_progress = 0.0
+
+    def _reset_circle_stabilization(self, key: str):
+        self.state.circle_buffer.pop(key, None)
+        self.state.stable_circle.pop(key, None)
+
+    def _is_open_hand(self, fs: list) -> bool:
+        cfg = GESTURES.get("open_hand")
+        if cfg:
+            return GestureUtils.match_gesture(fs, cfg["finger_pattern"])
+        return sum(fs) >= 4
+
+    @staticmethod
+    def _mode_for_gesture(fs: list) -> Tuple[Optional[str], Optional[str]]:
+        """Возвращает (режим, ключ жеста) для жестов активации режимов."""
+        one_cfg = GESTURES.get("one_finger")
+        if one_cfg and GestureUtils.match_gesture(fs, one_cfg["finger_pattern"]):
+            return "brightness", "one_finger"
+        three_cfg = GESTURES.get("three_fingers")
+        if three_cfg and GestureUtils.match_gesture(fs, three_cfg["finger_pattern"]):
+            return "sound", "three_fingers"
+        return None, None
+
     def _process_gesture_logic(self, hands: Dict[str, HandData]) -> Tuple[str, str]:
         """Логика распознавания жестов. Возвращает (gesture_name, action)."""
-        detected_gesture, detected_action = "", ""
+        now = time.monotonic()
 
-        for hand in hands.values():
-            fs = hand.finger_states
-            lm = hand.landmarks
+        if now < self.state.cooldown_until:
+            return "", ""
 
-            # =============================================
-            # ФАЗА 2: Выбор объекта (после подтверждения действия)
-            # =============================================
-            if self.state.action_mode:
-                # Проверяем жесты объектов — обычные жесты игнорируются
-                for obj_key, obj_cfg in OBJECTS.items():
-                    if GestureUtils.match_gesture(fs, obj_cfg["finger_pattern"]):
-                        hold_frames = obj_cfg.get("hold_frames", 50)
-                        self.state.object_hold_frames += 1
-                        progress = min(1.0, self.state.object_hold_frames / hold_frames)
-
-                        if self.state.object_hold_frames >= hold_frames:
-                            # Объект выбран — выполняем команду
-                            self.state.selected_object = obj_cfg["command_name"]
-                            return self._execute_command()
-
-                        detected_gesture = obj_cfg["name"]
-                        detected_action = f"Удерживайте... {int(progress * 100)}%"
-                        self.state.hold_progress = progress
-                        break
-                else:
-                    # Жест не из объектов — сброс прогресса
-                    if self.state.object_hold_frames > 0:
-                        self.state.object_hold_frames = 0
-                        self.state.hold_progress = 0.0
-
-                # Ладонь — отмена выбора объекта, но остаёмся в action_mode
-                if sum(fs) >= 4:
-                    self.state.object_hold_frames = 0
-                    self.state.hold_progress = 0.0
-                    detected_gesture = "Ладонь"
-                    detected_action = "Отмена (остаёмся в выборе объекта)"
-                    print("  >>> Отмена выбора объекта, жду другой объект")
-                    break
-
-                # 2 пальца — выход из action_mode полностью
-                if self._two_fingers_gesture(fs):
-                    self._exit_action_mode("Выход из режима действий")
-                    return "2 пальца", "Выход"
-
-                continue  # Не проверяем обычные жесты в action_mode
-
-            # =============================================
-            # ФАЗА 1: Обычный режим — действия и режимы
-            # =============================================
+        if not hands:
+            self._reset_hold()
+            self._reset_object_hold()
+            self.state.hold_action = False
+            self.state.hold_action_progress = 0.0
             if self.state.pending_mode is not None:
-                # --- РЕЖИМ ПОДТВЕРЖДЕНИЯ (яркость/звук) ---
-                target_key = "one_finger" if self.state.pending_mode == "brightness" else "three_fingers"
-                target_cfg = GESTURES[target_key]
+                return self._handle_pending_mode(now, [False] * 5)
+            self.state.pending_mismatch_at = 0.0
+            return "", ""
 
-                # Ладонь — выход из подтверждения
-                if sum(fs) >= 4:
-                    self.state.hold_action = False
-                    self.state.hold_action_progress = 0.0
-                    self._exit_confirmation("Выход из подтверждения (ладонь)")
-                    return "Ладонь", "Выход из подтверждения"
+        all_finger_states = [hand.finger_states for hand in hands.values()]
+        primary = next(iter(hands.values()))
+        fs = primary.finger_states
+        lm = primary.landmarks
 
-                # Удержание целевого жеста
-                if GestureUtils.match_gesture(fs, target_cfg["finger_pattern"]):
-                    self.state.hold_current_frames += 1
-                    self.state.hold_progress = min(1.0, self.state.hold_current_frames / self.hold_required_frames)
+        # Активный режим: выйти можно только жестом «2 пальца»
+        if self.state.current_mode is not None:
+            if any(self._two_fingers_gesture(states) for states in all_finger_states):
+                mode_name = MODES[self.state.current_mode]["name"]
+                self.state.current_mode = None
+                self._reset_hold()
+                self._start_cooldown(now)
+                log.info("Выход из режима %s", mode_name)
+                return "2 пальца", "Выход из режима"
+            return "", ""
 
-                    if self.state.hold_current_frames >= self.hold_required_frames:
-                        self.state.current_mode = self.state.pending_mode
-                        print(f"  >>> Режим {'яркости' if self.state.current_mode == 'brightness' else 'звука'} АКТИВИРОВАН")
-                        self.state.pending_mode = None
-                        self.state.hold_current_frames = 0
-                        self.state.hold_progress = 0.0
-                        self.state.gesture_cooldown = SETTINGS["gesture_cooldown"]
-                        return target_cfg["name"], "Активировано!"
+        # Выбор объекта после подтверждения действия.
+        # В этой фазе «2 пальца» — это объект «проводник», а не выход;
+        # полностью выйти из выбора объекта можно ладонью.
+        if self.state.action_mode:
+            if any(self._is_open_hand(states) for states in all_finger_states):
+                self._exit_action_mode("Отмена выбора объекта", now)
+                return "Ладонь", "Отмена"
 
-                    return target_cfg["name"], f"Удерживайте... {int(self.state.hold_progress * 100)}%"
-                else:
-                    if self.state.hold_current_frames > 0:
-                        self.state.hold_action = False
-                        self.state.hold_action_progress = 0.0
-                        print(f"  >>> Удержание прервано (было {self.state.hold_current_frames} кадров)")
-                    self.state.hold_current_frames = 0
-                    self.state.hold_progress = 0.0
-            else:
-                            # --- ОБЫЧНЫЙ РЕЖИМ ---
-                if self.state.gesture_cooldown > 0:
-                    continue
-
-                # 1. Определяем тип жеста действия (Круг или Кулак)
-                action_type = None
-                hold_frames = 0
-                gesture_display_name = ""
-
-                if GestureUtils.is_circle_gesture(lm, ACTIONS.get("circle", {}).get("circle_threshold", 0.05)):
-                    if self._stabilize_circle(True):
-                        action_type = "circle"
-                        hold_frames = ACTIONS.get("circle", {}).get("hold_frames", 50)
-                        gesture_display_name = "Круг"
-                    else:
-                        self._stabilize_circle(False)
-                else:
-                    self._stabilize_circle(False)
-
-                if action_type is None and self._is_fist_gesture(fs, lm):
-                    action_type = "fist_close"
-                    hold_frames = ACTIONS.get("fist_close", {}).get("hold_frames", 40)
-                    gesture_display_name = "Кулак"
-
-                # Обработка удержания действия
-                if action_type:
-                    self.state.hold_current_frames += 1
-                    progress = min(1.0, self.state.hold_current_frames / hold_frames)
-                    self.state.hold_action = True
-                    self.state.hold_action_progress = progress
-                    self.state.hold_gesture_name = gesture_display_name  # Запоминаем имя для UI
-
-                    if self.state.hold_current_frames >= hold_frames:
-                        action_cfg = ACTIONS.get(action_type, {})
-                        self.state.selected_action = action_cfg.get("command_name", "действие")
-                        self.state.action_mode = True
-                        self.state.hold_current_frames = 0
-                        self.state.hold_progress = 0.0
-                        self.state.hold_action = False
-                        self.state.hold_action_progress = 0.0
-                        self.state.gesture_cooldown = SETTINGS["gesture_cooldown"]
-                        print(f"   > > > Действие '{self.state.selected_action}' выбрано. Жду объект...")
-                        return gesture_display_name, "Покажите объект"
-
-                    detected_gesture = gesture_display_name
-                    detected_action = f"Удерживайте... {int(progress * 100)}%"
+            matched = None
+            for states in all_finger_states:
+                for obj_key, obj_cfg in OBJECTS.items():
+                    if GestureUtils.match_gesture(states, obj_cfg["finger_pattern"]):
+                        matched = (obj_key, obj_cfg)
+                        break
+                if matched is not None:
                     break
 
-                # Ладонь — отмена при удержании действия
-                if sum(fs) >= 4 and self.state.hold_action:
-                    self.state.hold_action = False
-                    self.state.hold_action_progress = 0.0
-                    self.state.hold_current_frames = 0
-                    self.state.gesture_cooldown = SETTINGS["gesture_cooldown"]
-                    return "Ладонь", "Отмена"
+            if matched is None:
+                self._reset_object_hold()
+                return "", ""
 
-        return detected_gesture, detected_action
+            obj_key, obj_cfg = matched
+            if not self.state.object_hold_active or self.state.object_hold_key != obj_key:
+                self.state.object_hold_active = True
+                self.state.object_hold_key = obj_key
+                self.state.object_hold_name = obj_cfg["name"]
+                self.state.object_hold_started_at = now
+
+            hold_seconds = self._hold_seconds(obj_cfg, 1.5)
+            progress = min(1.0, (now - self.state.object_hold_started_at) / hold_seconds)
+            self.state.hold_progress = progress
+
+            if progress >= 1.0:
+                self.state.selected_object = obj_cfg["command_name"]
+                return self._execute_command(now)
+
+            return obj_cfg["name"], f"Удерживайте... {int(progress * 100)}%"
+
+        # Подтверждение режима (яркость/звук)
+        if self.state.pending_mode is not None:
+            return self._handle_pending_mode(now, fs)
+
+        # Обычный режим
+        return self._handle_idle(now, fs, lm, primary.buffer_key)
+
+    def _handle_pending_mode(self, now: float, fs: list) -> Tuple[str, str]:
+        """Обработка удержания жеста для активации режима."""
+        target_key = "one_finger" if self.state.pending_mode == "brightness" else "three_fingers"
+        target_cfg = GESTURES[target_key]
+        mode_label = "яркости" if self.state.pending_mode == "brightness" else "звука"
+
+        open_hand = self._is_open_hand(fs)
+        if open_hand or self._two_fingers_gesture(fs):
+            label = "Ладонь" if open_hand else "2 пальца"
+            self._exit_confirmation(f"Выход из подтверждения ({label.lower()})", now)
+            return label, "Выход из подтверждения"
+
+        if GestureUtils.match_gesture(fs, target_cfg["finger_pattern"]):
+            self.state.pending_mismatch_at = 0.0
+            if self.state.hold_started_at == 0.0:
+                self.state.hold_started_at = now
+
+            hold_seconds = self._hold_seconds(target_cfg, 1.5)
+            progress = min(1.0, (now - self.state.hold_started_at) / hold_seconds)
+            self.state.hold_progress = progress
+
+            if progress >= 1.0:
+                self.state.current_mode = self.state.pending_mode
+                self.state.pending_mode = None
+                self._reset_hold()
+                self.state.pending_mismatch_at = 0.0
+                self._start_cooldown(now)
+                log.info("Режим %s активирован", mode_label)
+                return target_cfg["name"], "Активировано!"
+
+            return target_cfg["name"], f"Удерживайте... {int(progress * 100)}%"
+
+        # Жест потерян — даём короткий таймаут на возврат руки
+        if self.state.pending_mismatch_at == 0.0:
+            self.state.pending_mismatch_at = now
+        self._reset_hold()
+
+        timeout = float(SETTINGS.get("pending_mode_timeout_seconds", 0.5))
+        if now - self.state.pending_mismatch_at >= timeout:
+            self._exit_confirmation("Подтверждение отменено (жест потерян)", now)
+            return target_cfg["name"], "Отменено"
+
+        return target_cfg["name"], "Удерживайте..."
+
+    def _handle_idle(self, now: float, fs: list, lm: list, buffer_key: str) -> Tuple[str, str]:
+        """Обычный режим: выбор режима или удержание жеста действия."""
+        if self._is_open_hand(fs):
+            self._reset_circle_stabilization(buffer_key)
+            if self.state.hold_action:
+                self.state.hold_action = False
+                self.state.hold_action_progress = 0.0
+                self._reset_hold()
+                self._start_cooldown(now)
+                return "Ладонь", "Отмена"
+            self.state.hold_action = False
+            self.state.hold_action_progress = 0.0
+            self._reset_hold()
+            return "", ""
+
+        # Жесты активации режимов: 1 палец — яркость, 3 пальца — звук
+        mode, _ = self._mode_for_gesture(fs)
+        if mode is not None:
+            self._reset_circle_stabilization(buffer_key)
+            if self.state.pending_mode != mode:
+                self.state.pending_mode = mode
+                self.state.pending_started_at = now
+                self.state.pending_mismatch_at = 0.0
+                self.state.hold_started_at = now
+                self.state.hold_progress = 0.0
+            return self._handle_pending_mode(now, fs)
+
+        # Жест действия: круг или кулак
+        circle_cfg = ACTIONS.get("circle", {})
+        action_type = None
+        gesture_display_name = ""
+
+        if GestureUtils.is_circle_gesture(lm, circle_cfg.get("circle_threshold", 0.3)):
+            if self._stabilize_circle(True, buffer_key):
+                action_type = "circle"
+                gesture_display_name = "Круг"
+            else:
+                self._stabilize_circle(False, buffer_key)
+        else:
+            self._stabilize_circle(False, buffer_key)
+
+        if action_type is None and self._is_fist_gesture(fs, lm):
+            action_type = "fist_close"
+            gesture_display_name = "Кулак"
+
+        if action_type is not None:
+            if (not self.state.hold_action
+                    or self.state.hold_gesture_name != gesture_display_name):
+                self.state.hold_action = True
+                self.state.hold_gesture_name = gesture_display_name
+                self.state.hold_started_at = now
+
+            action_cfg = ACTIONS.get(action_type, {})
+            hold_seconds = self._hold_seconds(action_cfg, 1.5)
+            progress = min(1.0, (now - self.state.hold_started_at) / hold_seconds)
+            self.state.hold_action_progress = progress
+            self.state.hold_progress = progress
+
+            if progress >= 1.0:
+                self.state.selected_action = action_cfg.get("command_name", "действие")
+                self.state.action_mode = True
+                self.state.hold_action = False
+                self.state.hold_action_progress = 0.0
+                self._reset_hold()
+                self._start_cooldown(now)
+                log.info("Действие '%s' выбрано, жду объект", self.state.selected_action)
+                return gesture_display_name, "Покажите объект"
+
+            return gesture_display_name, f"Удерживайте... {int(progress * 100)}%"
+
+        if self.state.hold_action:
+            self.state.hold_action = False
+            self.state.hold_action_progress = 0.0
+        self._reset_hold()
+        return "", ""
 
     def _two_fingers_gesture(self, fs: list) -> bool:
         """Проверяет жест '2 пальца' для выхода."""
@@ -972,46 +1205,46 @@ class GestureProcessor:
             return GestureUtils.match_gesture(fs, two_fingers_cfg["finger_pattern"])
         return False
 
-    def _execute_command(self) -> Tuple[str, str]:
+    def _execute_command(self, now: float) -> Tuple[str, str]:
         """Собирает и выполняет команду."""
         cmd = f"{self.state.selected_action.capitalize()} {self.state.selected_object}"
-        print(f"  >>> КОМАНДА: {cmd}")
+        log.info("Команда: %s", cmd)
 
         # Отправляем команду в UI через сигнал
         if self.thread is not None:
-            print(f"  >>> Отправляю command_ready сигнал: '{cmd}'")
             self.thread.command_ready.emit(cmd)
 
         # Сброс после выполнения
         self.state.action_mode = False
         self.state.selected_action = ""
         self.state.selected_object = ""
-        self.state.object_hold_frames = 0
-        self.state.hold_progress = 0.0
-        self.state.gesture_cooldown = SETTINGS["gesture_cooldown"]
+        self._reset_object_hold()
+        self._reset_hold()
+        self._start_cooldown(now)
 
         return cmd, "Выполнено!"
 
-    def _exit_action_mode(self, reason: str):
+    def _exit_action_mode(self, reason: str, now: float):
         """Выход из режима действий."""
         self.state.action_mode = False
         self.state.selected_action = ""
         self.state.selected_object = ""
-        self.state.object_hold_frames = 0
-        self.state.hold_progress = 0.0
+        self._reset_object_hold()
+        self._reset_hold()
         self.state.hold_action = False
         self.state.hold_action_progress = 0.0
-        self.state.gesture_cooldown = SETTINGS["gesture_cooldown"]
-        print(f"  >>> {reason}")
+        self._start_cooldown(now)
+        log.info("%s", reason)
 
-    def _exit_confirmation(self, reason: str):
+    def _exit_confirmation(self, reason: str, now: float):
         """Сбрасывает состояние подтверждения."""
         self.state.pending_mode = None
+        self.state.pending_started_at = 0.0
+        self.state.pending_mismatch_at = 0.0
         self.state.hold_gesture_name = ""
-        self.state.hold_progress = 0.0
-        self.state.hold_current_frames = 0
-        self.state.gesture_cooldown = SETTINGS["gesture_cooldown"]
-        print(f"  >>> {reason}")
+        self._reset_hold()
+        self._start_cooldown(now)
+        log.info("%s", reason)
 
     def process_frame(self, frame) -> Optional[np.ndarray]:
         """Обрабатывает кадр и возвращает кадр с UI."""
@@ -1027,29 +1260,27 @@ class GestureProcessor:
         # Обновление активного режима
         frame = self._update_active_mode(frame, hands)
 
-        # Обновление таймеров
+        now = time.monotonic()
         if gesture:
             self.state.current_gesture = gesture
             self.state.current_action = action
-            self.state.gesture_timer = SETTINGS["gesture_display_time"]
-
-        if self.state.gesture_cooldown > 0:
-            self.state.gesture_cooldown -= 1
-        if self.state.gesture_timer > 0:
-            self.state.gesture_timer -= 1
+            display_seconds = SETTINGS.get("gesture_display_seconds")
+            if display_seconds is None:
+                display_seconds = float(SETTINGS.get("gesture_display_time", 60)) / 30.0
+            self.state.gesture_display_until = now + float(display_seconds)
 
         # Отрисовка UI
         if self.state.action_mode:
             # Фаза выбора объекта
-            if self.state.object_hold_frames > 0:
+            if self.state.object_hold_active:
                 # Удерживаем жест объекта
-                obj_name = OBJECTS.get("one_finger", {}).get("name", "объект")
+                obj_name = self.state.object_hold_name or "объект"
                 frame = GestureUI.draw_object_mode_ui(frame, obj_name, self.state.hold_progress, self.font_small)
             else:
                 # Ждём объект
                 frame = GestureUI.draw_action_mode_ui(frame, self.state.selected_action, self.font_small)
         elif self.state.hold_action:
-            # Удержание жеста "круг" — прогресс-бар действия
+            # Удержание жеста действия — прогресс-бар
             frame = GestureUI.draw_confirm_ui(frame, "Действие", self.state.hold_action_progress, self.state.hold_gesture_name, self.font_small)
         elif self.state.pending_mode is not None:
             mode_name = "Яркость" if self.state.pending_mode == "brightness" else "Звук"
@@ -1058,7 +1289,7 @@ class GestureProcessor:
         elif self.state.current_mode is not None:
             frame = GestureUI.draw_mode_ui(frame, self.state.current_mode, self.state.current_value, self.font_small)
 
-        if self.state.gesture_timer > 0 and self.state.current_gesture:
+        if self.state.gesture_display_until > now and self.state.current_gesture:
             frame = GestureUI.draw_gesture_info(frame, self.state.current_gesture, self.state.current_action, self.font_small)
 
         return frame
@@ -1066,14 +1297,15 @@ class GestureProcessor:
     def get_status_text(self) -> str:
         """Текст статуса для GUI."""
         parts = []
+        now = time.monotonic()
 
         if self.state.action_mode:
             parts.append(f"Действие: {self.state.selected_action}")
-            if self.state.object_hold_frames > 0:
+            if self.state.object_hold_active:
                 parts.append(f"Прогресс: {int(self.state.hold_progress * 100)}%")
             else:
                 parts.append(UI_TEXTS.get("action_prompt", "Покажите объект"))
-            parts.append("Ладонь — отмена | 2 пальца — выход")
+            parts.append(UI_TEXTS.get("action_cancel_hint", "Ладонь — отмена"))
         elif self.state.pending_mode is not None:
             mode = "Яркость" if self.state.pending_mode == "brightness" else "Звук"
             gesture = "1 палец" if self.state.pending_mode == "brightness" else "3 пальца"
@@ -1084,8 +1316,10 @@ class GestureProcessor:
             mode_cfg = MODES[self.state.current_mode]
             value = self.state.current_value
             parts.extend([f"{mode_cfg['name']}: {value}%", "РЕЖИМ АКТИВЕН", "2 пальца — выход из режима"])
+        elif now < self.state.cooldown_until:
+            parts.append("Подождите…")
 
-        if self.state.gesture_timer > 0 and self.state.current_gesture:
+        if self.state.gesture_display_until > now and self.state.current_gesture:
             parts.extend([f"Жест: {self.state.current_gesture}", self.state.current_action])
 
         if not parts:
@@ -1097,7 +1331,10 @@ class GestureProcessor:
 
     def shutdown(self):
         if self.landmarker:
-            self.landmarker.close()
+            try:
+                self.landmarker.close()
+            except Exception as e:
+                log.warning("Ошибка закрытия HandLandmarker: %s", e)
             self.landmarker = None
 
     def reset(self):
@@ -1136,12 +1373,15 @@ class GestureCameraThread(QThread):
 
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, SETTINGS["camera_width"])
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, SETTINGS["camera_height"])
+            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
-            self._print_instructions()
+            self._log_instructions()
 
             while not self._stop_event.is_set():
                 ret, frame = capture.read()
                 if not ret:
+                    if self._stop_event.is_set():
+                        break
                     self.msleep(33)
                     continue
 
@@ -1165,35 +1405,47 @@ class GestureCameraThread(QThread):
                 self.status_ready.emit(processor.get_status_text())
                 self.msleep(33)
         except Exception as error:
+            log.error("Ошибка потока камеры: %s", error)
             self.status_ready.emit(f"Ошибка потока камеры: {error}")
         finally:
             try:
                 if capture is not None:
                     capture.release()
             except Exception as error:
+                log.warning("Ошибка освобождения камеры: %s", error)
                 self.status_ready.emit(f"Ошибка освобождения камеры: {error}")
             try:
                 if processor is not None:
                     processor.shutdown()
             except Exception as error:
+                log.warning("Ошибка остановки распознавания жестов: %s", error)
                 self.status_ready.emit(f"Ошибка остановки распознавания жестов: {error}")
             self.cap = None
             self.processor = None
 
-    def stop(self):
+    def stop(self, timeout_ms: int = 2000) -> bool:
+        """Останавливает поток, не блокируя GUI дольше timeout_ms."""
         self._stop_event.set()
-        if self.isRunning() and QThread.currentThread() != self:
-            self.wait()
+        if not self.isRunning() or QThread.currentThread() == self:
+            return True
+        if self.wait(timeout_ms):
+            return True
+        log.warning("Поток камеры не завершился за %d мс", timeout_ms)
+        return False
 
     @staticmethod
-    def _print_instructions():
-        print("=" * 50)
-        print("  Жестовое управление запущено!")
-        print("  1 палец — яркость | 3 пальца — звук")
-        print("  Удерживайте жест 3 секунды для активации")
-        print("  Ладонь — выход из подтверждения")
-        print("  2 пальца — выход из режима")
-        print("=" * 50)
+    def _log_instructions():
+        one_cfg = GESTURES.get("one_finger", {})
+        hold_seconds = one_cfg.get("hold_seconds")
+        if hold_seconds is None:
+            hold_seconds = float(one_cfg.get("hold_frames", 45)) / 30.0
+        log.info("=" * 50)
+        log.info("Жестовое управление запущено!")
+        log.info("1 палец — яркость | 3 пальца — звук")
+        log.info("Удерживайте жест %.1f сек для активации", float(hold_seconds))
+        log.info("Ладонь — выход из подтверждения")
+        log.info("2 пальца — выход из режима")
+        log.info("=" * 50)
 
 
 # ============================================================
@@ -1203,7 +1455,7 @@ def main():
     """Простая обёртка над GestureProcessor для запуска без PyQt."""
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
-        print("Ошибка: не удалось открыть камеру!")
+        log.error("Не удалось открыть камеру")
         return
 
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, SETTINGS["camera_width"])
@@ -1211,10 +1463,11 @@ def main():
 
     processor = GestureProcessor()
     if processor.landmarker is None:
+        cap.release()
         return
 
-    GestureCameraThread._print_instructions()
-    print("  Нажмите 'q' для выхода.")
+    GestureCameraThread._log_instructions()
+    log.info("Нажмите 'q' для выхода.")
 
     while cap.isOpened():
         ret, frame = cap.read()
@@ -1232,8 +1485,8 @@ def main():
     cap.release()
     processor.shutdown()
     cv2.destroyAllWindows()
-    print(f"\n  Финальное значение яркости: {processor.state.brightness_value}%")
-    print(f"  Финальное значение звука: {processor.state.sound_value}%")
+    log.info("Финальное значение яркости: %d%%", processor.state.brightness_value)
+    log.info("Финальное значение звука: %d%%", processor.state.sound_value)
 
 
 if __name__ == "__main__":
