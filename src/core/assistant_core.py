@@ -335,7 +335,7 @@ class AssistentCore():
         """
         Обработка полученной рекомендации.
          """
-        # 1. Форматируем текст (замена RecommendationFormatter)
+        # 1. Форматируем текст
         if methods:
             readable_names = [METHOD_LABELS.get(m, m) for m in methods]
             formatted_text = f"Рекомендуемые методы ввода: {', '.join(readable_names)}\n\n{text}"
@@ -345,7 +345,7 @@ class AssistentCore():
         # 2. Отправляем в интерфейс
         ui_signals.recommendation_ready.emit(methods, formatted_text)
     
-        # 3. Озвучка (ваша существующая логика)
+        # 3. Озвучка
         tts_recommendation_always = get_settings_config_value("tts_recommendation_always")
         if tts_recommendation_always and self._dysfunctions_edited:
             logger("AssistentCore | Recommendation", "INFO", "Озвучивание рекомендации")
