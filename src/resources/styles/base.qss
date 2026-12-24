@@ -44,7 +44,7 @@ QWidget#chatWidget {
 
 QWidget#chatWidget[chatVariant="joined"] {
     background-color: {{bg_2}};
-    border: 4px solid {{border_1}};
+    border: 1px solid {{border_2}};
     border-radius: 16px;
 }
 
@@ -57,7 +57,7 @@ QFrame#dialogFrame[chatVariant="joined"] {
 QFrame#chatSendBoxFrame[chatVariant="joined"] {
     background-color: transparent;
     border: none;
-    border-top: 4px solid {{border_1}};
+    border-top: 1px solid {{border_2}};
     border-radius: 0px;
 }
 
@@ -124,7 +124,7 @@ QLabel#messageText {
 QLabel#messageTime {
     color: {{text_3}};
     background-color: transparent;
-    font-size: 10px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -138,7 +138,7 @@ QLabel#settingsSectionLabel {
     color: {{text_2}};
     background: transparent;
     border: none;
-    font-size: 9px;
+    font-size: 12px;
     font-weight: normal;
     letter-spacing: 0.5px;
 }
@@ -154,19 +154,23 @@ QWidget#gestureCameraOverlay {
 
 QComboBox#settingsComboBox {
     background-color: {{bg_combo}};
-    border: 1px solid {{border_1}};
+    border: 1px solid {{border_2}};
     border-radius: 4px;
     font-size: 14px;
     color: {{text_1}};
 }
 
 QComboBox#settingsComboBox:hover {
-    border-color: {{border_2}};
+    border-color: {{border_3}};
     background-color: {{bg_combo_hover}};
 }
 
 QComboBox#settingsComboBox:on {
-    border-color: {{border_2}};
+    border-color: {{border_3}};
+}
+
+QComboBox#settingsComboBox:focus {
+    border-color: {{glow}};
 }
 
 QComboBox#settingsComboBox::drop-down {
@@ -184,7 +188,7 @@ QComboBox#settingsComboBox QAbstractItemView {
 
 QLineEdit#settingsInput {
     background-color: {{bg_combo}};
-    border: 1px solid {{border_1}};
+    border: 1px solid {{border_2}};
     border-radius: 4px;
     font-size: 14px;
     color: {{text_1}};
@@ -192,12 +196,12 @@ QLineEdit#settingsInput {
 }
 
 QLineEdit#settingsInput:hover {
-    border-color: {{border_2}};
+    border-color: {{border_3}};
     background-color: {{bg_combo_hover}};
 }
 
 QLineEdit#settingsInput:focus {
-    border-color: {{border_3}};
+    border-color: {{glow}};
 }
 
 QLineEdit#profileValueInput {
@@ -355,7 +359,8 @@ QPushButton#clearHistoryButton {
     border: none;
     font-weight: bold;
     text-align: left;
-    padding-left: 15px;
+    padding-left: 10px;
+    padding-right: 4px;
 }
 
 QPushButton#iconButton, QPushButton#profileIconButton {
@@ -403,7 +408,7 @@ QPushButton#checkableButton:checked {
 
 QPushButton#themeCard {
     background-color: {{bg_2}};
-    border: 1px solid {{border_1}};
+    border: 1px solid {{border_2}};
     border-radius: 12px;
     padding: 0;
     text-align: left;
@@ -411,7 +416,7 @@ QPushButton#themeCard {
 
 QPushButton#themeCard:hover {
     background-color: {{bg_hover}};
-    border-color: {{accent_1}};
+    border-color: {{glow}};
 }
 
 QPushButton#themeCard:pressed {
@@ -420,11 +425,11 @@ QPushButton#themeCard:pressed {
 
 QPushButton#themeCard:checked {
     background-color: {{bg_3}};
-    border: 2px solid {{accent_1}};
+    border: 2px solid {{nav_border}};
 }
 
 QPushButton#themeCard:focus {
-    border: 2px solid {{accent_2}};
+    border: 2px solid {{glow}};
 }
 
 QLabel#themeCardTitle {
@@ -436,7 +441,7 @@ QLabel#themeCardTitle {
 
 QLabel#themeCardColorLabel {
     color: {{text_3}};
-    font-size: 9px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -465,7 +470,7 @@ QSplitter#chatSplitter::handle:vertical:pressed {
 
 QFrame#gestureStatusPlaque {
     background-color: {{bg_2}};
-    border: 1px solid {{border_1}};
+    border: 1px solid {{border_2}};
     border-radius: 12px;
 }
 
@@ -486,7 +491,7 @@ QLabel#wellBeingTitle {
 
 QLabel#wellBeingSubtitle {
     color: {{text_3}};
-    font-size: 11px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -500,14 +505,14 @@ QLabel#wellBeingRange {
 
 QLabel#wellBeingPanelTitle {
     color: {{text_2}};
-    font-size: 11px;
+    font-size: 12px;
     font-weight: bold;
     font-family: "Roboto";
 }
 
 QMenu#wellBeingSettingsMenu {
     background-color: {{bg_2}};
-    border: 1px solid {{border_1}};
+    border: 1px solid {{border_2}};
     border-radius: 12px;
     padding: 6px;
 }
@@ -526,7 +531,7 @@ QLabel#wellBeingSettingsTitle {
 
 QLabel#wellBeingSettingsDescription {
     color: {{text_3}};
-    font-size: 10px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -537,7 +542,7 @@ QFrame#wellBeingSettingsRow {
 
 QLabel#wellBeingTrackingLabel {
     color: {{text_1}};
-    font-size: 11px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -560,7 +565,7 @@ QPushButton#wellBeingDemoButton:pressed {
 
 QLabel#wellBeingDemoStatus {
     color: {{text_3}};
-    font-size: 9px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -573,7 +578,7 @@ QPushButton#wellBeingModeButton {
     background-color: {{bg_4}};
     border: 1px solid transparent;
     border-radius: 8px;
-    padding: 6px 12px;
+    padding: 6px 8px;
     min-height: 20px;
 }
 
@@ -582,7 +587,7 @@ QPushButton#wellBeingModeButton:hover {
 }
 
 QPushButton#wellBeingModeButton:focus {
-    border-color: {{accent_1}};
+    border-color: {{glow}};
 }
 
 QPushButton#wellBeingModeButton:checked {
@@ -595,7 +600,7 @@ QPushButton#wellBeingNavButton {
     background-color: {{bg_4}};
     border: 1px solid transparent;
     border-radius: 8px;
-    padding: 6px 10px;
+    padding: 6px 6px;
     min-height: 20px;
 }
 
@@ -604,7 +609,7 @@ QPushButton#wellBeingNavButton:hover {
 }
 
 QPushButton#wellBeingNavButton:focus {
-    border-color: {{accent_1}};
+    border-color: {{glow}};
 }
 
 QPushButton#wellBeingNavButton:pressed {
@@ -622,7 +627,7 @@ QFrame#wellBeingPanel, QFrame#wellBeingCard {
 
 QLabel#wellBeingCardTitle {
     color: {{text_2}};
-    font-size: 10px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -635,7 +640,7 @@ QLabel#wellBeingCardValue {
 
 QLabel#wellBeingCardHint {
     color: {{text_3}};
-    font-size: 10px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -648,7 +653,7 @@ QLabel#wellBeingEmpty {
 
 QLabel#wellBeingNote {
     color: {{text_3}};
-    font-size: 10px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -661,7 +666,7 @@ QLabel#wellBeingListTitle {
 
 QLabel#wellBeingListTotal {
     color: {{text_3}};
-    font-size: 10px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 
@@ -678,7 +683,7 @@ QWidget#wellBeingAppRow {
     border-radius: 9px;
 }
 
-QWidget#wellBeingAppRow QLabel {
+QWidget#wellBeingAppRow QLabel#wellBeingAppName {
     background: transparent;
     border: none;
 }
@@ -703,7 +708,7 @@ QLabel#wellBeingAppTime {
     background-color: {{bg_3}};
     border-radius: 7px;
     padding: 4px 8px;
-    font-size: 10px;
+    font-size: 12px;
     font-family: "Roboto";
 }
 

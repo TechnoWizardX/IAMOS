@@ -126,7 +126,9 @@ class ChatWidgetTests(unittest.TestCase):
             widget.send_box.chats_send_box_lay.contentsMargins().top(), 0
         )
         self.assertEqual(chat.minimumHeight(), 70)
-        self.assertEqual(widget.send_box.height(), 145)
+        self.assertEqual(
+            widget.send_box.height(), ChatWidget._JOINED_SEND_HEIGHT
+        )
 
     def test_joined_variant_uses_smaller_chat_area(self):
         widget = self._widget(variant=ChatWidget.JOINED)
@@ -156,7 +158,9 @@ class ChatWidgetTests(unittest.TestCase):
             widget.send_box.chat_send_input.property("chatVariant"), "joined"
         )
         self.assertEqual(chat.minimumHeight(), 70)
-        self.assertEqual(widget.send_box.height(), 145)
+        self.assertEqual(
+            widget.send_box.height(), ChatWidget._JOINED_SEND_HEIGHT
+        )
 
         widget.set_variant(ChatWidget.SEPARATE)
         self.assertEqual(widget.variant, "separate")

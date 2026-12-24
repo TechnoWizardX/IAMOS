@@ -188,7 +188,7 @@ class GesturesPage(BaseInputPage):
         self.camera_overlay.raise_()
 
         self.chat_widget.setParent(self.chat_splitter)
-        self.chat_widget.setMinimumHeight(210)
+        self.chat_widget.setMinimumHeight(320)
 
         self.chat_splitter.addWidget(self.camera_frame)
         self.chat_splitter.addWidget(self.chat_widget)

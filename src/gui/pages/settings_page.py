@@ -1,7 +1,7 @@
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout,
                              QLabel, QLineEdit, QMessageBox, QPushButton,
-                             QScrollArea, QVBoxLayout)
+                             QScrollArea, QSizePolicy, QVBoxLayout)
 
 from src.gui.pages.base_input_page import ContentPageWidget
 from src.gui.signals import ui_signals
@@ -36,6 +36,7 @@ class SettingsPage(ContentPageWidget):
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.viewport().installEventFilter(self)
         self.main_lay.addWidget(self.scroll_area)
 
         self.main_frame = QFrame()
@@ -44,6 +45,7 @@ class SettingsPage(ContentPageWidget):
         self.scroll_area.setWidget(self.main_frame)
         self.grid_lay = QGridLayout(self.main_frame)
         self.grid_lay.setContentsMargins(10, 10, 10, 10)
+        self.grid_lay.setColumnStretch(0, 1)
 
         # ================================================
         # Блок переключателей (сверху)
@@ -87,12 +89,15 @@ class SettingsPage(ContentPageWidget):
         # фрейм для выбора камеры
         self.camera_frame = QFrame()
         self.camera_frame.setObjectName("settingsFrame")
-        self.camera_frame.setFixedHeight(40)
+        self.camera_frame.setMinimumHeight(44)
+        self.camera_frame.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         self.grid_lay.addWidget(self.camera_frame, 8, 0)
         # лайаут фрейма камер
         self.camera_frame_lay = QHBoxLayout(self.camera_frame)
-        self.camera_frame_lay.setContentsMargins(10, 5, 5, 10)
-        self.camera_frame_lay.setSpacing(10)
+        self.camera_frame_lay.setContentsMargins(10, 6, 10, 6)
+        self.camera_frame_lay.setSpacing(8)
 
         # текстовая метка "Камера"
         self.camera_label = QLabel("Камера:")
@@ -101,6 +106,14 @@ class SettingsPage(ContentPageWidget):
         self.camera_dropbox = QComboBox()
         self.camera_dropbox.setObjectName("settingsComboBox")
         self.camera_dropbox.setMinimumHeight(30)
+        self.camera_dropbox.setMinimumWidth(80)
+        self.camera_dropbox.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.camera_dropbox.setMinimumContentsLength(8)
+        self.camera_dropbox.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
 
         # Перечисление камер через QMediaDevices — мгновенное и без
         # открытия устройств, поэтому безопасно вызывать синхронно
@@ -111,18 +124,21 @@ class SettingsPage(ContentPageWidget):
         else:
             self.camera_dropbox.addItem("Нет доступных камер")
 
-        self.camera_frame_lay.addWidget(self.camera_label, 1)
+        self.camera_frame_lay.addWidget(self.camera_label, 0)
         self.camera_frame_lay.addWidget(self.camera_dropbox, 1)
 
         
         self.microphone_frame = QFrame()
         self.microphone_frame.setObjectName("settingsFrame")
-        self.microphone_frame.setFixedHeight(40)
+        self.microphone_frame.setMinimumHeight(44)
+        self.microphone_frame.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         self.grid_lay.addWidget(self.microphone_frame, 9, 0)
         # лайаут фрейма микрофона
         self.microphone_frame_lay = QHBoxLayout(self.microphone_frame)
-        self.microphone_frame_lay.setContentsMargins(10, 5, 5, 10)
-        self.microphone_frame_lay.setSpacing(10)
+        self.microphone_frame_lay.setContentsMargins(10, 6, 10, 6)
+        self.microphone_frame_lay.setSpacing(8)
 
         # текстовая метка "Микрофон"
         self.microphone_label = QLabel("Микрофон:")
@@ -131,6 +147,14 @@ class SettingsPage(ContentPageWidget):
         self.microphone_dropbox = QComboBox()
         self.microphone_dropbox.setObjectName("settingsComboBox")
         self.microphone_dropbox.setMinimumHeight(30)
+        self.microphone_dropbox.setMinimumWidth(80)
+        self.microphone_dropbox.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.microphone_dropbox.setMinimumContentsLength(8)
+        self.microphone_dropbox.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
 
         available_mics = get_available_microphones()
 
@@ -139,18 +163,21 @@ class SettingsPage(ContentPageWidget):
         else:
             self.microphone_dropbox.addItem("Нет доступных микрофонов")
 
-        self.microphone_frame_lay.addWidget(self.microphone_label, 1)
+        self.microphone_frame_lay.addWidget(self.microphone_label, 0)
         self.microphone_frame_lay.addWidget(self.microphone_dropbox, 1)
 
 
         self.speaker_frame = QFrame()
         self.speaker_frame.setObjectName("settingsFrame")
-        self.speaker_frame.setFixedHeight(40)
+        self.speaker_frame.setMinimumHeight(44)
+        self.speaker_frame.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         self.grid_lay.addWidget(self.speaker_frame, 10, 0)
         # лайаут фрейма микрофона
         self.speaker_frame_lay = QHBoxLayout(self.speaker_frame)
-        self.speaker_frame_lay.setContentsMargins(10, 5, 5, 10)
-        self.speaker_frame_lay.setSpacing(10)
+        self.speaker_frame_lay.setContentsMargins(10, 6, 10, 6)
+        self.speaker_frame_lay.setSpacing(8)
         
         # текстовая метка "Микрофон"
         self.speaker_label = QLabel("Диктор:")
@@ -159,8 +186,16 @@ class SettingsPage(ContentPageWidget):
         self.speaker_dropbox = QComboBox()
         self.speaker_dropbox.setObjectName("settingsComboBox")
         self.speaker_dropbox.setMinimumHeight(30)
+        self.speaker_dropbox.setMinimumWidth(80)
+        self.speaker_dropbox.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.speaker_dropbox.setMinimumContentsLength(8)
+        self.speaker_dropbox.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         self.speaker_dropbox.addItems(list(self.available_voices.keys()))
-        self.speaker_frame_lay.addWidget(self.speaker_label, 1)
+        self.speaker_frame_lay.addWidget(self.speaker_label, 0)
         self.speaker_frame_lay.addWidget(self.speaker_dropbox, 1)
 
         
@@ -203,7 +238,7 @@ class SettingsPage(ContentPageWidget):
                     (role, str(colors[color_name]))
                     for role, color_name in color_roles
                 ],
-                str(colors["border_1"]),
+                str(colors["border_3"]),
             )
             card.clicked.connect(
                 lambda checked=False, k=theme_key: self._on_theme_changed(k)
@@ -211,6 +246,9 @@ class SettingsPage(ContentPageWidget):
             self.theme_frame_lay.addWidget(card, row, col)
             self._theme_cards.append(card)
 
+        self._theme_columns = 0
+        for column in range(3):
+            self.theme_frame_lay.setColumnStretch(column, 1)
         self.grid_lay.addWidget(self.theme_frame, 12, 0)
         # ================================================
         # API ключ
@@ -270,7 +308,46 @@ class SettingsPage(ContentPageWidget):
         self.online_model_allows.toggled.connect(self.online_model_allows_state.save)
         self.tts_recommendation_toggle.toggled.connect(self.tts_recommendation_state.save)   
         self.auto_voice_toggle.toggled.connect(self.auto_voice_state.save)
-    
+        self._update_theme_columns()
+
+    def eventFilter(self, obj, event):
+        if (
+            obj is self.scroll_area.viewport()
+            and event.type() == QEvent.Type.Resize
+        ):
+            self._update_theme_columns()
+        return super().eventFilter(obj, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_theme_columns()
+
+    @staticmethod
+    def _theme_column_count(viewport_width: int) -> int:
+        if viewport_width >= 840:
+            return 3
+        if viewport_width >= 520:
+            return 2
+        return 1
+
+    def _update_theme_columns(self):
+        if not hasattr(self, "_theme_cards"):
+            return
+        columns = self._theme_column_count(self.scroll_area.viewport().width())
+        if columns == self._theme_columns:
+            return
+        self._theme_columns = columns
+        for card in self._theme_cards:
+            self.theme_frame_lay.removeWidget(card)
+        for column in range(3):
+            self.theme_frame_lay.setColumnStretch(column, 0)
+        for index, card in enumerate(self._theme_cards):
+            row, col = divmod(index, columns)
+            self.theme_frame_lay.addWidget(card, row, col)
+        for column in range(columns):
+            self.theme_frame_lay.setColumnStretch(column, 1)
+        self.theme_frame_lay.invalidate()
+
     def _toggle_api_key_visibility(self):
         if self.show_api_key.isChecked():
             self.api_key_input.setEchoMode(QLineEdit.EchoMode.Normal)

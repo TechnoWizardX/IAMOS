@@ -22,7 +22,7 @@ class TypingDotsWidget(QWidget):
         self._phase = 0.0
         self._dot_radius = 5
         self._dot_spacing = 20
-        self._min_alpha = 120
+        self._min_alpha = 190
         self._max_alpha = 255
         self._jump_amplitude = 2  # амплитуда подпрыгивания в пикселях
 

@@ -31,6 +31,7 @@ class ChatSendBox(QWidget):
         self.main_frame_lay.setSpacing(10)
         self.chat_send_input = QTextEdit()
         self.chat_send_input.setObjectName("chatSendInput")
+        self.chat_send_input.setMinimumHeight(28)
         self.main_frame_lay.addWidget(self.chat_send_input, 1)
         
         # Горизонтальный layout для кнопок

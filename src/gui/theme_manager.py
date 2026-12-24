@@ -93,7 +93,19 @@ class ThemeManager:
 
         from src.utils.icons import ThemeIcons
 
-        ThemeIcons.set_theme_color(str(colors["text_1"]))
+        ThemeIcons.set_theme_palette(
+            {
+                key: str(colors[key])
+                for key in (
+                    "text_1",
+                    "text_2",
+                    "text_3",
+                    "text_on_accent",
+                    "text_on_danger",
+                    "nav_checked_text",
+                )
+            }
+        )
 
     @classmethod
     def get_color(cls, name: str) -> str | int:

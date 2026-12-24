@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -8,6 +8,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+
+class _RoleLabel(QLabel):
+    def minimumSizeHint(self) -> QSize:
+        hint = super().minimumSizeHint()
+        return QSize(0, hint.height())
 
 
 class ThemeColorSwatch(QWidget):
@@ -55,6 +61,7 @@ class ThemeCard(QPushButton):
 
         title_label = QLabel(title)
         title_label.setObjectName("themeCardTitle")
+        title_label.setWordWrap(True)
         title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout.addWidget(title_label)
 
@@ -71,7 +78,7 @@ class ThemeCard(QPushButton):
             swatch.setToolTip(f"{role}: {color_value}")
             swatch_group.addWidget(swatch, 0, Qt.AlignmentFlag.AlignHCenter)
 
-            role_label = QLabel(role)
+            role_label = _RoleLabel(role)
             role_label.setObjectName("themeCardColorLabel")
             role_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
             role_label.setAttribute(

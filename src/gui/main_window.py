@@ -118,7 +118,7 @@ class UserInterface(QMainWindow):
         self.clear_history_btn.setMinimumSize(55, 40)
         self.clear_history_btn.setCheckable(False)
         set_theme_icon(self.clear_history_btn, "delete.svg")
-        self.clear_history_btn.setIconSize(QSize(25, 25))
+        self.clear_history_btn.setIconSize(QSize(20, 20))
         self.clear_history_btn.clicked.connect(self._on_clear_history_clicked)
         self.clear_history_btn.setVisible(False)
         self.side_panel_lay.addWidget(self.clear_history_btn)

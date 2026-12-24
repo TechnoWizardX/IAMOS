@@ -15,12 +15,14 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from src.gui.pages.well_being_page import WellBeingPage
 from src.gui.widgets.well_being import (
     AppUsageList,
+    AppUsageRow,
     MetricCard,
     WellBeingChart,
 )
@@ -107,6 +109,15 @@ class WellBeingTests(unittest.TestCase):
         card.set_animated_value(2.0, lambda value: f"{value:.1f}")
         QTest.qWait(450)
         self.assertEqual(card.value_text(), "2.0")
+
+    def test_app_usage_row_paints_styled_background(self):
+        row = AppUsageRow("IAMOS", 0.5, 0.5)
+        self.addCleanup(row.deleteLater)
+        self.assertTrue(
+            row.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        )
+        self.assertEqual(row.avatar.objectName(), "wellBeingAppAvatar")
+        self.assertEqual(row.time_label.objectName(), "wellBeingAppTime")
 
     def test_app_list_reuses_rows_when_period_changes(self):
         app_list = AppUsageList()

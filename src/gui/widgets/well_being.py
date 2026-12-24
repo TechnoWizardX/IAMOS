@@ -125,6 +125,7 @@ class AppUsageRow(QWidget):
     ):
         super().__init__(parent)
         self.setObjectName("wellBeingAppRow")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedHeight(48)
 
         lay = QHBoxLayout(self)
@@ -380,8 +381,8 @@ class _WeekChartCanvas(QWidget):
         )
 
         self._day_font = QFont("Roboto", 9)
-        self._value_font = QFont("Roboto", 8)
-        self._today_font = QFont("Roboto", 8)
+        self._value_font = QFont("Roboto", 9)
+        self._today_font = QFont("Roboto", 9)
         self._today_font.setBold(True)
         self._data_animation = QVariantAnimation(self)
         self._data_animation.setDuration(460)
@@ -533,10 +534,11 @@ class _WeekChartCanvas(QWidget):
     def _apply_theme(self) -> None:
         self._text_color = QColor(str(ThemeManager.get_color("text_2")))
         self._muted_color = QColor(str(ThemeManager.get_color("text_3")))
-        self._grid_color = QColor(str(ThemeManager.get_color("border_1")))
-        self._line_color = QColor(str(ThemeManager.get_color("border_2")))
-        self._bar_color = QColor(str(ThemeManager.get_color("accent_1")))
+        self._grid_color = QColor(str(ThemeManager.get_color("border_2")))
+        self._line_color = QColor(str(ThemeManager.get_color("text_3")))
+        self._bar_color = QColor(str(ThemeManager.get_color("text_2")))
         self._today_color = QColor(str(ThemeManager.get_color("glow")))
+        self._today_text_color = QColor(str(ThemeManager.get_color("text_1")))
 
     def paintEvent(self, event) -> None:
         totals = self._display_totals
@@ -659,26 +661,26 @@ class _WeekChartCanvas(QWidget):
                 else ""
             )
             painter.setFont(self._today_font if is_today else self._day_font)
-            painter.setPen(self._today_color if is_today else self._text_color)
+            painter.setPen(self._today_text_color if is_today else self._text_color)
             painter.drawText(
                 QRectF(
                     x_center - slot_width / 2,
                     plot.bottom() + 4,
                     slot_width,
-                    14,
+                    16,
                 ),
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                 day_label,
             )
 
             painter.setFont(self._value_font)
-            painter.setPen(self._today_color if is_today else self._muted_color)
+            painter.setPen(self._today_text_color if is_today else self._muted_color)
             painter.drawText(
                 QRectF(
                     x_center - slot_width / 2,
-                    plot.bottom() + 18,
+                    plot.bottom() + 20,
                     slot_width,
-                    14,
+                    16,
                 ),
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                 format_axis_hours(total),
@@ -686,13 +688,24 @@ class _WeekChartCanvas(QWidget):
 
             if is_today and self._highlight_label:
                 painter.setFont(self._today_font)
-                painter.setPen(self._today_color)
+                painter.setPen(self._today_text_color)
+                highlight_width = max(
+                    slot_width,
+                    painter.fontMetrics().horizontalAdvance(
+                        self._highlight_label
+                    )
+                    + 6,
+                )
+                highlight_left = min(
+                    max(0.0, x_center - highlight_width / 2),
+                    max(0.0, self.width() - highlight_width),
+                )
                 painter.drawText(
                     QRectF(
-                        x_center - slot_width / 2,
-                        plot.bottom() + 32,
-                        slot_width,
-                        14,
+                        highlight_left,
+                        plot.bottom() + 36,
+                        highlight_width,
+                        16,
                     ),
                     Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                     self._highlight_label,

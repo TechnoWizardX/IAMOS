@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 
 from src.gui.widgets.chat_send_box import ChatSendBox
@@ -16,7 +16,10 @@ class ChatWidget(QWidget):
     _HANDLE_WIDTH = 4
     _SEPARATE_CHAT_MIN_HEIGHT = 150
     _JOINED_CHAT_MIN_HEIGHT = 70
-    _JOINED_SEND_HEIGHT = 145
+    _JOINED_SEND_HEIGHT = 120
+    _SEPARATE_SEND_MIN_HEIGHT = 104
+    _SEPARATE_SEND_INITIAL_HEIGHT = 132
+    _SEPARATE_SEND_MAX_HEIGHT = 170
     _MAX_WIDGET_HEIGHT = 16777215
 
     def __init__(
@@ -31,6 +34,7 @@ class ChatWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         self._variant = self.SEPARATE
+        self._default_sizes_pending = False
         self.dialog_box = None
         self.send_box = send_box or ChatSendBox()
         self._chat_placeholder = QWidget(self)
@@ -89,6 +93,16 @@ class ChatWidget(QWidget):
             self._layout.addWidget(chat_area, 1)
             self._layout.addWidget(self.send_box, 0)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._default_sizes_pending:
+            QTimer.singleShot(0, self._apply_default_sizes)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._default_sizes_pending:
+            QTimer.singleShot(0, self._apply_default_sizes)
+
     def _is_chat_attached(self, dialog_box: QWidget) -> bool:
         if dialog_box is None:
             return False
@@ -127,7 +141,7 @@ class ChatWidget(QWidget):
             self._layout.insertWidget(0, dialog_box, 1)
         self._prepare_dialog_box()
         self._apply_variant()
-        self._apply_default_sizes()
+        self._schedule_default_sizes()
         dialog_box.show()
 
     def set_variant(self, variant: str):
@@ -136,7 +150,7 @@ class ChatWidget(QWidget):
         self._variant = variant
         self._relayout()
         self._apply_variant()
-        self._apply_default_sizes()
+        self._schedule_default_sizes()
 
     def _prepare_send_box(self):
         self.send_box.chats_send_box_lay.setContentsMargins(0, 0, 0, 0)
@@ -161,10 +175,11 @@ class ChatWidget(QWidget):
             self.dialog_box.setMinimumHeight(min_height)
 
         if self._variant == self.JOINED:
+            self._default_sizes_pending = False
             self.send_box.setFixedHeight(self._JOINED_SEND_HEIGHT)
         else:
-            self.send_box.setMinimumHeight(0)
-            self.send_box.setMaximumHeight(self._MAX_WIDGET_HEIGHT)
+            self.send_box.setMinimumHeight(self._SEPARATE_SEND_MIN_HEIGHT)
+            self.send_box.setMaximumHeight(self._SEPARATE_SEND_MAX_HEIGHT)
 
         widgets = [
             self,
@@ -178,15 +193,29 @@ class ChatWidget(QWidget):
             widget.setProperty("chatVariant", self._variant)
             self._repolish(widget)
 
-    def _apply_default_sizes(self):
+    def _schedule_default_sizes(self):
         if self._variant != self.SEPARATE:
             return
-        send_height = self.send_box.sizeHint().height()
+        self._default_sizes_pending = True
+        QTimer.singleShot(0, self._apply_default_sizes)
+
+    def _apply_default_sizes(self):
+        if (
+            self._variant != self.SEPARATE
+            or not self._default_sizes_pending
+            or not self.isVisible()
+        ):
+            return
+        send_height = self._SEPARATE_SEND_INITIAL_HEIGHT
         total_height = self.splitter.height()
-        if total_height > send_height + self._HANDLE_WIDTH:
+        required = (
+            send_height + self._HANDLE_WIDTH + self._SEPARATE_CHAT_MIN_HEIGHT
+        )
+        if total_height >= required:
             self.splitter.setSizes(
                 [total_height - send_height - self._HANDLE_WIDTH, send_height]
             )
+            self._default_sizes_pending = False
 
     @staticmethod
     def _repolish(widget: QWidget):

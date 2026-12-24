@@ -81,7 +81,7 @@ class WellBeingPage(ContentPageWidget):
     # --- построение интерфейса ---
     def _build_header(self) -> None:
         header = QHBoxLayout()
-        header.setSpacing(8)
+        header.setSpacing(6)
 
         text_lay = QVBoxLayout()
         text_lay.setSpacing(0)
