@@ -225,14 +225,30 @@ class WellBeingPage(ContentPageWidget):
         chart_layout.addWidget(self.chart, 1)
         dashboard.addWidget(self.chart_panel, 3)
 
-        metrics = QVBoxLayout()
-        metrics.setSpacing(8)
+        self.summary_panel = QFrame()
+        self.summary_panel.setObjectName("wellBeingSummaryPanel")
+        summary_layout = QVBoxLayout(self.summary_panel)
+        summary_layout.setContentsMargins(12, 10, 12, 8)
+        summary_layout.setSpacing(0)
+
+        self.summary_title = QLabel("Сводка")
+        self.summary_title.setObjectName("wellBeingPanelTitle")
+        summary_layout.addWidget(self.summary_title)
+        summary_layout.addSpacing(4)
+
         self.total_card = MetricCard("Итого за неделю")
         self.average_card = MetricCard("В среднем за день")
         self.top_card = MetricCard("Самое используемое")
-        for card in (self.total_card, self.average_card, self.top_card):
-            metrics.addWidget(card, 1)
-        dashboard.addLayout(metrics, 2)
+        cards = (self.total_card, self.average_card, self.top_card)
+        for index, card in enumerate(cards):
+            card.setObjectName("wellBeingSummaryCard")
+            summary_layout.addWidget(card, 1)
+            if index < len(cards) - 1:
+                divider = QFrame()
+                divider.setObjectName("wellBeingSummaryDivider")
+                divider.setFixedHeight(1)
+                summary_layout.addWidget(divider)
+        dashboard.addWidget(self.summary_panel, 2)
 
         self.frame_lay.addWidget(self.dashboard_panel, 2)
 

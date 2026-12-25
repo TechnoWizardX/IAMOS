@@ -564,7 +564,7 @@ QLabel#wellBeingTrackingLabel {
 QPushButton#wellBeingDemoButton {
     color: {{text_on_accent}};
     background-color: {{accent_1}};
-    border: none;
+    border: 1px solid transparent;
     border-radius: 8px;
     padding: 8px 12px;
     font-weight: bold;
@@ -572,6 +572,10 @@ QPushButton#wellBeingDemoButton {
 
 QPushButton#wellBeingDemoButton:hover {
     background-color: {{accent_2}};
+}
+
+QPushButton#wellBeingDemoButton:focus {
+    border-color: {{glow}};
 }
 
 QPushButton#wellBeingDemoButton:pressed {
@@ -635,9 +639,22 @@ QPushButton#wellBeingNavButton:disabled {
     color: {{text_3}};
 }
 
-QFrame#wellBeingPanel, QFrame#wellBeingCard {
+QFrame#wellBeingPanel, QFrame#wellBeingCard, QFrame#wellBeingSummaryPanel {
     background-color: {{bg_4}};
     border-radius: 12px;
+}
+
+QFrame#wellBeingSummaryCard {
+    background-color: transparent;
+    border: none;
+    border-radius: 0px;
+}
+
+QFrame#wellBeingSummaryDivider {
+    background-color: {{border_1}};
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
 }
 
 QLabel#wellBeingCardTitle {
@@ -648,7 +665,7 @@ QLabel#wellBeingCardTitle {
 
 QLabel#wellBeingCardValue {
     color: {{text_1}};
-    font-size: 17px;
+    font-size: 18px;
     font-weight: bold;
     font-family: "Roboto";
 }

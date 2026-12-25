@@ -40,15 +40,17 @@ class MetricCard(QFrame):
         self.setMinimumHeight(72)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 8, 12, 8)
-        lay.setSpacing(2)
+        lay.setContentsMargins(0, 8, 0, 8)
+        lay.setSpacing(3)
 
         self.title_label = QLabel(title)
         self.title_label.setObjectName("wellBeingCardTitle")
         self.value_label = QLabel("—")
         self.value_label.setObjectName("wellBeingCardValue")
+        self.value_label.setWordWrap(True)
         self.hint_label = QLabel("")
         self.hint_label.setObjectName("wellBeingCardHint")
+        self.hint_label.setWordWrap(True)
         self._displayed_number: float | None = None
         self._number_formatter: Callable[[float], str] | None = None
         self._number_animation = QVariantAnimation(self)
@@ -59,6 +61,7 @@ class MetricCard(QFrame):
         )
 
         lay.addWidget(self.title_label)
+        lay.addStretch(1)
         lay.addWidget(self.value_label)
         lay.addWidget(self.hint_label)
 
@@ -534,10 +537,12 @@ class _WeekChartCanvas(QWidget):
     def _apply_theme(self) -> None:
         self._text_color = QColor(str(ThemeManager.get_color("text_2")))
         self._muted_color = QColor(str(ThemeManager.get_color("text_3")))
-        self._grid_color = QColor(str(ThemeManager.get_color("border_2")))
-        self._line_color = QColor(str(ThemeManager.get_color("text_3")))
-        self._bar_color = QColor(str(ThemeManager.get_color("text_2")))
-        self._today_color = QColor(str(ThemeManager.get_color("glow")))
+        self._grid_color = QColor(str(ThemeManager.get_color("border_1")))
+        self._line_color = QColor(str(ThemeManager.get_color("border_2")))
+        glow_color = QColor(str(ThemeManager.get_color("glow")))
+        self._bar_color = QColor(glow_color)
+        self._bar_color.setAlpha(135)
+        self._today_color = glow_color
         self._today_text_color = QColor(str(ThemeManager.get_color("text_1")))
 
     def paintEvent(self, event) -> None:
