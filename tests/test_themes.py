@@ -16,9 +16,10 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QColor, QImage, QRegion
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from src.gui.theme_manager import (
     BASE_STYLESHEET_PATH,
@@ -112,6 +113,39 @@ class ThemeManagerTests(unittest.TestCase):
         self.assertTrue(card.isChecked())
         self.assertEqual(len(card.findChildren(ThemeColorSwatch)), 4)
         self.assertIn(colors["accent_1"], card.accessibleDescription())
+
+    def test_theme_swatch_border_is_visible_on_all_sides_at_fractional_dpi(self):
+        dpr = 1.25
+        swatch = ThemeColorSwatch("#FFFFFF", "#5B6370")
+        image = QImage(
+            round(swatch.width() * dpr),
+            round(swatch.height() * dpr),
+            QImage.Format.Format_ARGB32,
+        )
+        image.setDevicePixelRatio(dpr)
+        image.fill(QColor("#DFE3E8"))
+        swatch.render(
+            image,
+            QPoint(),
+            QRegion(),
+            QWidget.RenderFlag.DrawChildren,
+        )
+
+        mid_row = image.height() // 2
+        mid_col = image.width() // 2
+        left = min(image.pixelColor(x, mid_row).green() for x in range(2))
+        right = min(
+            image.pixelColor(x, mid_row).green()
+            for x in range(image.width() - 2, image.width())
+        )
+        top = min(image.pixelColor(mid_col, y).green() for y in range(2))
+        bottom = min(
+            image.pixelColor(mid_col, y).green()
+            for y in range(image.height() - 2, image.height())
+        )
+
+        for side in (left, right, top, bottom):
+            self.assertLess(side, 170)
 
 
 if __name__ == "__main__":

@@ -121,7 +121,14 @@ class ChatWidgetTests(unittest.TestCase):
         self.assertEqual(
             widget.send_box.chat_send_input.property("chatVariant"), "joined"
         )
-        self.assertEqual(chat.dialog_box_lay.contentsMargins().top(), 0)
+        self.assertEqual(
+            chat.dialog_box_lay.contentsMargins().top(),
+            ChatWidget._JOINED_SCROLL_TOP_MARGIN,
+        )
+        self.assertEqual(
+            chat.dialog_box_lay.contentsMargins().right(),
+            ChatWidget._JOINED_SCROLL_RIGHT_MARGIN,
+        )
         self.assertEqual(
             widget.send_box.chats_send_box_lay.contentsMargins().top(), 0
         )
@@ -161,6 +168,13 @@ class ChatWidgetTests(unittest.TestCase):
         self.assertEqual(
             widget.send_box.height(), ChatWidget._JOINED_SEND_HEIGHT
         )
+        joined_margins = chat.dialog_box_lay.contentsMargins()
+        self.assertEqual(
+            joined_margins.top(), ChatWidget._JOINED_SCROLL_TOP_MARGIN
+        )
+        self.assertEqual(
+            joined_margins.right(), ChatWidget._JOINED_SCROLL_RIGHT_MARGIN
+        )
 
         widget.set_variant(ChatWidget.SEPARATE)
         self.assertEqual(widget.variant, "separate")
@@ -173,6 +187,16 @@ class ChatWidgetTests(unittest.TestCase):
             widget.send_box.chat_send_input.property("chatVariant"), "separate"
         )
         self.assertEqual(chat.minimumHeight(), 150)
+        separate_margins = chat.dialog_box_lay.contentsMargins()
+        self.assertEqual(
+            (
+                separate_margins.left(),
+                separate_margins.top(),
+                separate_margins.right(),
+                separate_margins.bottom(),
+            ),
+            (0, 0, 0, 0),
+        )
 
     def test_unknown_variant_raises(self):
         widget = self._widget()

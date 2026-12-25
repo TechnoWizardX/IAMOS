@@ -17,6 +17,8 @@ class ChatWidget(QWidget):
     _SEPARATE_CHAT_MIN_HEIGHT = 150
     _JOINED_CHAT_MIN_HEIGHT = 70
     _JOINED_SEND_HEIGHT = 120
+    _JOINED_SCROLL_TOP_MARGIN = 8
+    _JOINED_SCROLL_RIGHT_MARGIN = 4
     _SEPARATE_SEND_MIN_HEIGHT = 104
     _SEPARATE_SEND_INITIAL_HEIGHT = 132
     _SEPARATE_SEND_MAX_HEIGHT = 170
@@ -161,9 +163,25 @@ class ChatWidget(QWidget):
             return
         if hasattr(dialog_box, "dialog_box_lay"):
             dialog_box.dialog_box_lay.setContentsMargins(0, 0, 0, 0)
+        self._apply_dialog_margins()
+
+    def _apply_dialog_margins(self):
+        dialog_box = self.dialog_box
+        if dialog_box is None or not hasattr(dialog_box, "dialog_box_lay"):
+            return
+        if self._variant == self.JOINED:
+            dialog_box.dialog_box_lay.setContentsMargins(
+                0,
+                self._JOINED_SCROLL_TOP_MARGIN,
+                self._JOINED_SCROLL_RIGHT_MARGIN,
+                0,
+            )
+        else:
+            dialog_box.dialog_box_lay.setContentsMargins(0, 0, 0, 0)
 
     def _apply_variant(self):
         self.setProperty("chatVariant", self._variant)
+        self._apply_dialog_margins()
         min_height = (
             self._JOINED_CHAT_MIN_HEIGHT
             if self._variant == self.JOINED

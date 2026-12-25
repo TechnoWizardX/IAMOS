@@ -1,5 +1,5 @@
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -27,11 +27,13 @@ class ThemeColorSwatch(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        outer = self.rect().adjusted(1, 1, -1, -1)
+        inner = outer.adjusted(1, 1, -1, -1)
+        painter.setBrush(self._border_color)
+        painter.drawRoundedRect(outer, 4, 4)
         painter.setBrush(self._color)
-        painter.setPen(QPen(self._border_color, 1))
-        painter.drawRoundedRect(
-            self.rect().adjusted(0.5, 0.5, -0.5, -0.5), 4, 4
-        )
+        painter.drawRoundedRect(inner, 3, 3)
 
 
 class ThemeCard(QPushButton):
