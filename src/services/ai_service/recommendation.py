@@ -6,6 +6,7 @@
     AccessibilityRecommender   — фасад; вызывайте request_recommendation()
     RecommendationResult       — dataclass с полями methods / user_text
     METHOD_LABELS              — человекочитаемые названия методов
+    normalize_methods          — приведение методов к актуальным ключам
 """
 
 import hashlib
@@ -40,16 +41,36 @@ PROMPT_PATH = (
 LEGACY_CACHE_PATH = get_legacy_bundled_data_file("accessibility_cache.json")
 
 METHOD_LABELS: dict[str, str] = {
-    "voice":   "Голосовой ввод",
-    "gesture": "Жестовый ввод",
-    "text":    "Текстовый ввод",
+    "chat":    "Чат",
+    "gesture": "Жестовый чат",
+    "stt":     "Распознавание речи (STT)",
     "tts":     "Озвучка",
 }
 
+_METHOD_ALIASES: dict[str, str] = {
+    "chat":    "chat",
+    "text":    "chat",
+    "gesture": "gesture",
+    "stt":     "stt",
+    "voice":   "stt",
+    "tts":     "tts",
+}
+
+
+def normalize_methods(methods) -> List[str]:
+    """Приводит методы к актуальным ключам и убирает дубли."""
+    normalized: List[str] = []
+    for method in methods or []:
+        canonical = _METHOD_ALIASES.get(str(method).strip().lower())
+        if canonical and canonical not in normalized:
+            normalized.append(canonical)
+    return normalized
+
+
 _DEFAULT_RECOMMENDATION_PROMPT = """Ты помощник по доступности.
-Предложи подходящие методы взаимодействия только из списка: voice, gesture, text, tts.
+Предложи подходящие методы взаимодействия только из списка: chat, gesture, stt, tts.
 Ответь строго в формате:
-METHODS: voice,gesture,text,tts
+METHODS: chat,gesture,stt,tts
 TEXT: краткое объяснение на русском
 """
 
@@ -94,7 +115,8 @@ class RecommendationParser:
                 methods = data.get("METHODS") or data.get("methods") or ""
                 text    = data.get("TEXT")    or data.get("text")    or raw
                 return RecommendationResult(
-                    [x.strip() for x in methods.split(",") if x.strip()], text
+                    normalize_methods(x.strip() for x in methods.split(",")),
+                    text,
                 )
             except json.JSONDecodeError:
                 pass
@@ -104,7 +126,9 @@ class RecommendationParser:
         for line in raw.splitlines():
             upper = line.upper()
             if upper.startswith("METHODS:"):
-                methods = [m.strip() for m in line[8:].split(",") if m.strip()]
+                methods = normalize_methods(
+                    m.strip() for m in line[8:].split(",")
+                )
             elif upper.startswith("TEXT:"):
                 text = line[5:].strip()
         return RecommendationResult(methods, text)
@@ -133,13 +157,15 @@ class RecommendationCache:
         if entry:
             age = datetime.now() - datetime.fromisoformat(entry["ts"])
             if age < self._ttl:
-                return RecommendationResult(entry["methods"], entry["text"])
+                return RecommendationResult(
+                    normalize_methods(entry["methods"]), entry["text"]
+                )
         return None
 
     def set(self, diagnosis: str, result: RecommendationResult, model: str) -> None:
         key = self._key(diagnosis)
         self._data[key] = {
-            "methods": result.methods,
+            "methods": normalize_methods(result.methods),
             "text":    result.user_text,
             "model":   model,
             "ts":      datetime.now().isoformat(),

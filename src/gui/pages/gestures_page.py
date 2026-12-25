@@ -35,7 +35,7 @@ def _import_gesture_camera_thread():
 
 class GesturesPage(BaseInputPage):
     """
-    Страница жестового ввода: чат, поле ввода и превью камеры с распознаванием жестов.
+    Страница жестового чата: чат, поле ввода и превью камеры с распознаванием жестов.
     """
 
     _gesture_module_loaded = Signal(bool)
@@ -44,7 +44,7 @@ class GesturesPage(BaseInputPage):
 
     def __init__(self):
         super().__init__()
-        self.side_panel_btn.setText("Жестовый ввод")
+        self.side_panel_btn.setText("Жестовый чат")
         set_theme_icon(self.side_panel_btn, "camera.svg")
 
         self.camera_thread = None

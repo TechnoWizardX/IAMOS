@@ -36,9 +36,9 @@ DEFAULT_CONFIG = {
     ],
     "speaker_index": 0,
     "recommended_methods": [
-        "text",
+        "chat",
         "gesture",
-        "voice",
+        "stt",
         "tts",
     ],
     "auto_tts": False,

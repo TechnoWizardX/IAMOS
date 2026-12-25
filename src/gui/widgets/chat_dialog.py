@@ -49,14 +49,27 @@ class DialogBox(QWidget):
         self._reveal_timer.timeout.connect(self._flush_reveal)
 
         self.dialog_box_lay = QVBoxLayout(self)
-        self.scroll_area = QScrollArea()
-        self.scroll_area.setObjectName("chatScrollArea")
-        self.scroll_area.setWidgetResizable(True) # Важно: позволяет контейнеру растягиваться
         self.main_frame = QFrame()
         self.main_frame.setObjectName("dialogFrame")
-        self.main_frame_lay = QVBoxLayout(self.main_frame)
+        self.dialog_box_lay.addWidget(self.main_frame)
+
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setObjectName("chatScrollArea")
+        self.scroll_area.setWidgetResizable(True)  # Важно: позволяет контейнеру растягиваться
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.viewport().setAutoFillBackground(False)
+
+        self.scroll_content = QWidget()
+        self.scroll_content.setObjectName("chatScrollContent")
+        self.scroll_content.setAutoFillBackground(False)
+        self.main_frame_lay = QVBoxLayout(self.scroll_content)
         self.main_frame_lay.setContentsMargins(10, 10, 10, 10)
         self.main_frame_lay.setSpacing(10)
+
+        frame_lay = QVBoxLayout(self.main_frame)
+        frame_lay.setContentsMargins(0, 0, 0, 0)
+        frame_lay.setSpacing(0)
+        frame_lay.addWidget(self.scroll_area)
 
         self.load_more_btn = QPushButton("Показать более ранние сообщения")
         self.load_more_btn.setObjectName("loadMoreButton")
@@ -69,8 +82,7 @@ class DialogBox(QWidget):
 
         self.main_frame_lay.addStretch(10)
 
-        self.scroll_area.setWidget(self.main_frame)
-        self.dialog_box_lay.addWidget(self.scroll_area)
+        self.scroll_area.setWidget(self.scroll_content)
 
         scroll_bar = self.scroll_area.verticalScrollBar()
         # Мгновенный доскролл при росте контента, если пользователь у низа

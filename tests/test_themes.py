@@ -19,7 +19,7 @@ if PROJECT_ROOT not in sys.path:
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QImage, QRegion
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionSlider, QWidget
 
 from src.gui.theme_manager import (
     BASE_STYLESHEET_PATH,
@@ -90,6 +90,42 @@ class ThemeManagerTests(unittest.TestCase):
             ThemeManager.apply_theme(name)
             self.assertEqual(ThemeManager.current_theme, name)
             self.assertTrue(QApplication.instance().styleSheet())
+
+    def test_chat_scrollbar_is_inset_for_rounded_corners(self):
+        from unittest.mock import patch
+
+        from src.gui.widgets import chat_dialog
+
+        self.app.setStyleSheet(ThemeManager.load_theme("gruvbox")[1])
+        with patch.object(chat_dialog, "load_chat_history_page", return_value=[]):
+            dialog = chat_dialog.DialogBox()
+            dialog.resize(200, 200)
+            dialog.show()
+            self.addCleanup(dialog.deleteLater)
+            QTest.qWait(20)
+            bar = dialog.scroll_area.verticalScrollBar()
+            bar.setRange(0, 1000)
+            bar.setPageStep(100)
+            QTest.qWait(20)
+
+            option = QStyleOptionSlider()
+            bar.initStyleOption(option)
+            groove = bar.style().subControlRect(
+                QStyle.ComplexControl.CC_ScrollBar,
+                option,
+                QStyle.SubControl.SC_ScrollBarGroove,
+                bar,
+            )
+
+        self.assertEqual(groove.width(), 8)
+        self.assertGreaterEqual(groove.left(), 0)
+        self.assertGreaterEqual(groove.top(), 8)
+        self.assertGreaterEqual(
+            bar.height() - (groove.top() + groove.height()), 8
+        )
+        self.assertGreaterEqual(
+            bar.width() - (groove.left() + groove.width()), 4
+        )
 
     def test_theme_card_shows_palette_and_is_selectable(self):
         colors, stylesheet = ThemeManager.load_theme("nord")

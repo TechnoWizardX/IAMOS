@@ -227,6 +227,11 @@ QScrollArea#chatScrollArea, QScrollArea#settingsScrollArea {
     background: transparent;
 }
 
+QWidget#chatScrollContent {
+    background-color: transparent;
+    border: none;
+}
+
 QScrollBar:vertical {
     border: none;
     background-color: {{bg_scrollbar}};
@@ -243,6 +248,11 @@ QScrollBar::handle:vertical {
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0;
+}
+
+QScrollArea#chatScrollArea QScrollBar:vertical {
+    width: 12px;
+    margin: 8px 4px 8px 0px;
 }
 
 QPushButton#primaryButton {

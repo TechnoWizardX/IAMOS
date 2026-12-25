@@ -5,16 +5,16 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout,
                              QMainWindow, QMessageBox, QPushButton, QSplitter,
                              QStackedWidget, QVBoxLayout, QWidget)
 
+from src.gui.pages.chat_page import ChatPage
 from src.gui.pages.gestures_page import GesturesPage
 from src.gui.pages.profile_page import ProfilePage
 from src.gui.pages.settings_page import SettingsPage
-from src.gui.pages.text_page import TextPage
-from src.gui.pages.voice_page import VoicePage
 from src.gui.pages.well_being_page import WellBeingPage
 from src.gui.signals import ui_signals
 from src.gui.theme_manager import ThemeManager
 from src.gui.widgets.chat_dialog import DialogBox
 from src.gui.widgets.glow_effects import RecommendationGlowEffect
+from src.services.ai_service.recommendation import normalize_methods
 from src.utils.config_manager import (ConfigManager, get_settings_config_value,
                                       set_settings_config_value)
 from src.utils.icons import set_theme_icon
@@ -30,6 +30,12 @@ Qt Style Sheets - стили qss - qss
 """
 class UserInterface(QMainWindow):
     """Основной интерфейс приложения."""
+    _METHOD_TO_PAGE = {
+        "chat": "chat",
+        "stt": "chat",
+        "gesture": "gesture",
+    }
+
     def __init__(self, api_key = ""):
         super().__init__()
         logger("UserInterface", "INFO", "Инициализация интерфейса")
@@ -62,19 +68,17 @@ class UserInterface(QMainWindow):
         self.settings_page = SettingsPage(api_key)
         self.profile_page = ProfilePage()
         self.well_being_page = WellBeingPage()
-        self.voice_input_page = VoicePage()
-        self.text_input_page = TextPage()
+        self.chat_page = ChatPage()
         self.gestures_input_page = GesturesPage()
 
-        # Один общий чат на все страницы ввода (voice/text/gestures):
+        # Один общий чат на страницы «Чат» и «Жестовый чат»:
         # каждое сообщение и история рендерятся один раз
         self.shared_chat = DialogBox()
 
         self.content_pages = {self.settings_page : self.settings_page.side_panel_btn,
                             self.profile_page : self.profile_page.side_panel_btn,
                             self.well_being_page : self.well_being_page.side_panel_btn,
-                            self.voice_input_page : self.voice_input_page.side_panel_btn,
-                            self.text_input_page : self.text_input_page.side_panel_btn,
+                            self.chat_page : self.chat_page.side_panel_btn,
                             self.gestures_input_page : self.gestures_input_page.side_panel_btn
                             }
         
@@ -159,9 +163,8 @@ class UserInterface(QMainWindow):
     def _init_glow_effects(self):
         """Инициализирует эффекты свечения для кнопок после загрузки интерфейса."""
         self._method_to_button = {
-            "voice": self.voice_input_page.side_panel_btn,
+            "chat": self.chat_page.side_panel_btn,
             "gesture": self.gestures_input_page.side_panel_btn,
-            "text": self.text_input_page.side_panel_btn,
         }
         # Сохраняем оригинальные стили кнопок и передаём текущую тему
         for method, btn in self._method_to_button.items():
@@ -176,28 +179,30 @@ class UserInterface(QMainWindow):
         """
         Обработка клика на кнопку — останавливает анимацию.
         При переключении на другую страницу анимация возобновится.
-        :param method: название метода (voice, gesture, text)
+        :param method: название метода (chat, gesture)
         """
         if method in self._glow_effects:
             self._glow_effects[method].stop()
 
     def _load_and_apply_saved_methods(self):
         """Загружает сохранённые методы из конфига и скрывает ненужные кнопки."""
-        saved_methods = get_settings_config_value("recommended_methods")
+        raw_methods = get_settings_config_value("recommended_methods")
+        saved_methods = normalize_methods(raw_methods or [])
         # Если методы не сохранены или пустые — показываем все кнопки
         if not saved_methods:
             logger("UserInterface", "INFO", "Нет сохранённых методов — показываем все кнопки")
             return
 
+        if saved_methods != raw_methods:
+            set_settings_config_value("recommended_methods", saved_methods)
+
         self._recommended_methods = saved_methods
         logger("UserInterface", "INFO", f"Загружено {len(saved_methods)} сохранённых методов: {saved_methods}")
 
         # Скрываем кнопки, которых нет в сохранённых методах
-        for method, btn in self._method_to_button.items():
-            if method in saved_methods:
-                btn.setVisible(True)
-            else:
-                btn.setVisible(False)
+        visible_page_methods = self._visible_page_methods(saved_methods)
+        for page_method, btn in self._method_to_button.items():
+            btn.setVisible(page_method in visible_page_methods)
 
     def _on_settings_changed(self, changes: dict):
         """Реагируем на изменение настроек (в т.ч. темы)."""
@@ -225,7 +230,7 @@ class UserInterface(QMainWindow):
         page = self.content_panel.widget(index)
 
         # Показывать кнопку очистки только на страницах с чатом
-        if isinstance(page, (VoicePage, TextPage, GesturesPage)):
+        if isinstance(page, (ChatPage, GesturesPage)):
             self.clear_history_btn.setVisible(True)
             # Переносим общий чат на активную страницу ввода
             page.attach_chat(self.shared_chat)
@@ -243,24 +248,32 @@ class UserInterface(QMainWindow):
         # Возобновляем анимацию для всех рекомендуемых кнопок (кроме той, на которую кликнули)
         self._resume_glow_for_recommended_pages()
 
+    def _method_for_page(self, page):
+        if page is self.chat_page:
+            return "chat"
+        if page is self.gestures_input_page:
+            return "gesture"
+        return None
+
+    @classmethod
+    def _visible_page_methods(cls, methods):
+        return {
+            cls._METHOD_TO_PAGE[method]
+            for method in methods
+            if method in cls._METHOD_TO_PAGE
+        }
+
     def _update_button_glow_for_current_page(self, page):
         """
         Проверяет, является ли текущая страница рекомендуемой, и обновляет свечение кнопки.
         Это позволяет подсветке работать без необходимости обновлять рекомендацию.
         """
-        # Сопоставление страниц и методов
-        page_to_method = {
-            self.voice_input_page: "voice",
-            self.gestures_input_page: "gesture",
-            self.text_input_page: "text",
-        }
-
-        current_method = page_to_method.get(page)
+        current_method = self._method_for_page(page)
         if not current_method:
             return
 
         # Если метод рекомендуется — включаем свечение
-        if current_method in self._recommended_methods:
+        if current_method in self._visible_page_methods(self._recommended_methods):
             if current_method in self._glow_effects:
                 # Сбрасываем фазу анимации для красивого эффекта
                 self._glow_effects[current_method].phase = 0
@@ -271,11 +284,11 @@ class UserInterface(QMainWindow):
         Возобновляет анимацию для всех рекомендуемых кнопок.
         Вызывается при переключении страниц.
         """
-        for method in self._recommended_methods:
-            if method in self._glow_effects:
+        for page_method in self._visible_page_methods(self._recommended_methods):
+            if page_method in self._glow_effects:
                 # Перезапускаем анимацию
-                self._glow_effects[method].phase = 0
-                self._glow_effects[method].start()
+                self._glow_effects[page_method].phase = 0
+                self._glow_effects[page_method].start()
 
     def closeEvent(self, event):
         """При закрытии окна — останавливаем камеру."""
@@ -287,9 +300,10 @@ class UserInterface(QMainWindow):
         """
         Обработка рекомендации: запускает анимацию бегущей линии по периметру кнопки.
         Если методы пустые — показываются все кнопки (рекомендации нет).
-        :param methods: список рекомендуемых методов (voice, gesture, text, tts)
+        :param methods: список рекомендуемых методов (chat, gesture, stt, tts)
         :param text: текст рекомендации для отображения в профиле
         """
+        methods = normalize_methods(methods)
         # Сохраняем рекомендуемые методы в конфиг
         set_settings_config_value("recommended_methods", methods)
         # Сохраняем рекомендуемые методы локально
@@ -306,32 +320,25 @@ class UserInterface(QMainWindow):
             return
 
         # Показываем/скрываем кнопки в зависимости от рекомендации
-        for method, btn in self._method_to_button.items():
-            if method in methods:
-                btn.setVisible(True)
-            else:
-                btn.setVisible(False)
-                # Если сейчас открыта скрытая страница — переключаемся на первую рекомендуемую
-                page_to_method = {
-                    self.voice_input_page: "voice",
-                    self.gestures_input_page: "gesture",
-                    self.text_input_page: "text",
-                }
-                current_page = self.content_panel.currentWidget()
-                current_method = page_to_method.get(current_page)
-                if current_method and current_method not in methods:
-                    # Переключаемся на первый доступный рекомендуемый метод
-                    for rec_method in methods:
-                        if rec_method in self._method_to_button:
-                            self._method_to_button[rec_method].click()
-                            break
+        visible_page_methods = self._visible_page_methods(methods)
+        for page_method, btn in self._method_to_button.items():
+            btn.setVisible(page_method in visible_page_methods)
+
+        # Если сейчас открыта скрытая страница — переключаемся на первую рекомендуемую
+        current_method = self._method_for_page(self.content_panel.currentWidget())
+        if current_method and current_method not in visible_page_methods:
+            for rec_method in methods:
+                target_page = self._METHOD_TO_PAGE.get(rec_method)
+                if target_page is not None:
+                    self._method_to_button[target_page].click()
+                    break
 
         # Запускаем анимацию для рекомендуемых методов
-        for method in methods:
-            if method in self._method_to_button:
+        for page_method in visible_page_methods:
+            if page_method in self._glow_effects:
                 # Сбрасываем фазу анимации
-                self._glow_effects[method].phase = 0
-                self._glow_effects[method].start()
+                self._glow_effects[page_method].phase = 0
+                self._glow_effects[page_method].start()
 
 
 if __name__ == "__main__":

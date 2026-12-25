@@ -58,6 +58,26 @@ class DialogBoxHistoryTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(self._message_widgets(), [])
 
+    def test_scroll_content_is_inside_static_frame(self):
+        self.assertIs(self.dialog.scroll_area.parentWidget(), self.dialog.main_frame)
+        self.assertIs(self.dialog.scroll_area.widget(), self.dialog.scroll_content)
+        self.assertIs(
+            self.dialog.main_frame_lay.parentWidget(), self.dialog.scroll_content
+        )
+        self.assertIsNot(self.dialog.main_frame, self.dialog.scroll_content)
+
+    def test_scrolling_keeps_frame_geometry(self):
+        self.dialog.show()
+        _APP.processEvents()
+        scroll_bar = self.dialog.scroll_area.verticalScrollBar()
+        self.assertGreater(scroll_bar.maximum(), 0)
+        frame_geometry = self.dialog.main_frame.geometry()
+
+        scroll_bar.setValue(0)
+        _APP.processEvents()
+
+        self.assertEqual(self.dialog.main_frame.geometry(), frame_geometry)
+
     def test_first_show_loads_only_the_newest_page(self):
         self.dialog.show()
         _APP.processEvents()
