@@ -8,6 +8,7 @@ QMainWindow#mainWindow, QWidget#mainWidget {
 
 QWidget#sidePanel {
     background-color: {{bg_2}};
+    border: 1px solid {{border_2}};
     border-radius: 16px;
 }
 
@@ -19,21 +20,25 @@ QWidget#inputPage {
 QFrame#settingsFrame, QFrame#profileOptionFrame, QFrame#profilePhotoFrame,
 QFrame#toggleSwitchFrame, QFrame#gesturesCameraFrame {
     background-color: {{bg_4}};
+    border: 1px solid {{border_2}};
     border-radius: 12px;
 }
 
 QFrame#dialogFrame {
     background-color: {{bg_2}};
+    border: 1px solid {{border_2}};
     border-radius: 16px;
 }
 
 QFrame#messageFrame {
     background-color: {{bg_4}};
+    border: 1px solid {{border_2}};
     border-radius: 12px;
 }
 
 QFrame#chatSendBoxFrame {
     background-color: {{bg_2}};
+    border: 1px solid {{border_2}};
     border-radius: 16px;
 }
 

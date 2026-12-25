@@ -82,6 +82,10 @@ class ProfileOption(QFrame):
 
     def _start_editing(self):
         """Переключает в режим редактирования."""
+        value_width = self.value_label.sizeHint().width()
+        if self.value_label.isVisible():
+            value_width = max(value_width, self.value_label.width())
+        self.value_edit.setMinimumWidth(value_width)
         self.value_label.setVisible(False)
         self.value_edit.setVisible(True)
         self.value_edit.setText(self._current_value)
@@ -89,6 +93,7 @@ class ProfileOption(QFrame):
 
         self.btn_edit.setVisible(False)
         self.btn_save.setVisible(True)
+        self.lay.activate()
 
     def _finish_editing(self):
         """Завершает редактирование и сохраняет значение."""
@@ -101,6 +106,7 @@ class ProfileOption(QFrame):
         self.value_label.setText(self._current_value)
         self.value_label.setVisible(True)
         self.value_edit.setVisible(False)
+        self.value_edit.setMinimumWidth(0)
         self.btn_edit.setVisible(True)
         self.btn_save.setVisible(False)
 
